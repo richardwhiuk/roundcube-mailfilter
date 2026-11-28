@@ -2,6 +2,7 @@
 // the rule form, the templates for new rules, and folder input.
 
 import { testProblem, actionProblem, patternFor } from './model.js';
+import { encodeMUTF7, decodeMUTF7 } from './utf7.js';
 
 // The fields a test can look at. Address headers offer the domain and
 // address matches; the others only "contains" and "matches pattern".
@@ -92,14 +93,16 @@ export function blankTest(fieldId = 'From', match = 'domain') {
 // Folders: shown and typed as "Shopping/Beer 52"; stored (Maildir++) as
 // "Shopping.Beer 52". The inbox is "Inbox".
 
+// Folder names are stored in modified UTF-7 (as Dovecot names them on
+// disk), and shown and typed as ordinary text.
 export function folderToInput(folder) {
-	return folder === '' ? 'Inbox' : folder.split('.').join('/');
+	return folder === '' ? 'Inbox' : folder.split('.').map(decodeMUTF7).join('/');
 }
 
 export function folderFromInput(text) {
 	const t = text.trim();
 	if (/^inbox$/i.test(t)) return '';
-	return t.split('/').map((s) => s.trim()).join('.');
+	return t.split('/').map((s) => encodeMUTF7(s.trim())).join('.');
 }
 
 /** Why folder input is invalid, or null. */

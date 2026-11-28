@@ -17,7 +17,11 @@ import { testParts, joinWord, actionParts, searchText, commentText } from './lab
 import {
 	FIELDS, fieldOf, matchOptions, changeField, blankTest, blankDraft, subrulesAction, draftActionProblem,
 	draftFromRule, draftAction, actionFromDraft, draftProblems, conditionFromDraft, folderToInput,
+	folderFromInput, folderInputProblem,
 } from './drafts.js';
+import {
+	foldersKnown, folderExists, folderNames, onFoldersChange, canCreateFolders, createFolder,
+} from './folders.js';
 
 // Keys that survive re-reading the text (item ids don't): the heading text,
 // numbered if several sections share it.
@@ -69,12 +73,43 @@ function Condition({ condition }) {
 function Action({ action, otherwise }) {
 	const p = actionParts(action);
 	return (
-		<span class={'mf-action-chip mf-action-' + p.kind}>
-			{otherwise && <span class="mf-otherwise">otherwise </span>}
-			<span class="mf-verb">{p.kind === 'discard' ? p.verb : '→ '}</span>
-			{p.kind === 'forward' && <span class="mf-verb">forward to </span>}
-			{p.target && <span class="mf-target">{p.target}</span>}
-		</span>
+		<>
+			<span class={'mf-action-chip mf-action-' + p.kind}>
+				{otherwise && <span class="mf-otherwise">otherwise </span>}
+				<span class="mf-verb">{p.kind === 'discard' ? p.verb : '→ '}</span>
+				{p.kind === 'forward' && <span class="mf-verb">forward to </span>}
+				{p.target && <span class="mf-target">{p.target}</span>}
+			</span>
+			{action.type === 'folder' && !folderExists(action.folder) && (
+				<>
+					{' '}
+					<span class="mf-missing" title={MISSING_FOLDER}>no such folder</span>
+				</>
+			)}
+		</>
+	);
+}
+
+const MISSING_FOLDER = "maildrop doesn't create folders: mail for a folder that doesn't exist ends up in a file that isn't shown as a folder.";
+
+// Under the folder field: a warning, with a button to create the folder.
+function MissingFolder({ name }) {
+	const [state, setState] = useState(null); // null, 'creating', or an error message
+	if (!foldersKnown() || folderExists(name)) return null;
+	const create = () => {
+		setState('creating');
+		createFolder(name).then(() => setState(null), (e) => setState(e?.message || 'The folder could not be created.'));
+	};
+	return (
+		<div class="mf-warning" role="status">
+			<span>There's no folder “{folderToInput(name)}”. {MISSING_FOLDER}</span>
+			{canCreateFolders() && (
+				<button type="button" class="btn btn-secondary button mf-create-folder" disabled={state === 'creating'} onClick={create}>
+					{state === 'creating' ? 'Creating…' : 'Create folder'}
+				</button>
+			)}
+			{state && state !== 'creating' && <div class="mf-problem">{state}</div>}
+		</div>
 	);
 }
 
@@ -204,6 +239,9 @@ function ActionFields({ action, problem, showProblem, onChange, lead = 'Then', l
 						const v = e.currentTarget.value;
 						onChange((a) => ({ ...a, folderInput: v }));
 					}} />
+			)}
+			{action.type === 'folder' && !folderInputProblem(action.folderInput) && (
+				<MissingFolder name={folderFromInput(action.folderInput)} />
 			)}
 			{action.type === 'forward' && (
 				<input class={'form-control mf-address-input' + (bad ? ' is-invalid' : '')} aria-label="Forward to address"
@@ -719,7 +757,12 @@ function VisualView({ result, api }) {
 		if (doc) walk(doc.items);
 		return out;
 	}, [doc, version]);
+	// Redraw when the list of folders changes (e.g. one was created).
+	useEffect(() => onFoldersChange(() => setVersion((v) => v + 1)), []);
+
+	// Folder suggestions: the real folders if known, else those in the file.
 	const folders = useMemo(() => {
+		if (foldersKnown()) return folderNames().map(folderToInput);
 		const set = new Set(['']);
 		const walk = (items) => items.forEach((i) => {
 			if (i.kind === 'action' && i.action.type === 'folder') set.add(i.action.folder);

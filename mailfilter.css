@@ -457,3 +457,32 @@ html.dark-mode .mf-unreachable { background: #4a3a14; color: #ffd27a; }
 }
 html.dark-mode .mailfilter-tabstrip { border-bottom-color: #3c474e; }
 html.dark-mode .mailfilter-dirty { color: #e3b341; }
+
+/* ---- Missing folders ---- */
+
+.mf-missing {
+	padding: 0 .45em;
+	border-radius: 1em;
+	font-size: 80%;
+	background: #fdecec;
+	color: #a40e26;
+	white-space: nowrap;
+}
+.mf-warning {
+	flex-basis: 100%;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .5em;
+	margin-left: 3em;
+	padding: .4em .6em;
+	border-radius: 4px;
+	background: #fff4d6;
+	color: #5c3d00;
+	font-size: 92%;
+}
+.mf-warning .button, .mf-warning .btn { margin: 0; }
+.mf-warning .mf-problem { margin-left: 0; }
+
+html.dark-mode .mf-missing { background: #4a2125; color: #ffa198; }
+html.dark-mode .mf-warning { background: #4a3a14; color: #ffd27a; }

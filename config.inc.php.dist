@@ -18,3 +18,11 @@ $config['mailfilter_strip_domain'] = false;
 // "GDBM/DB extensions enabled"). Without it, maildrop rejects filters that
 // use gdbmopen() etc., and so does the syntax check.
 $config['mailfilter_gdbm'] = true;
+
+// Check rules against the user's mail folders (listed over IMAP), warning
+// about deliveries to folders that don't exist, and offering to create
+// them. maildrop doesn't create folders: delivering to a missing Maildir
+// folder creates a plain file of that name instead, which IMAP doesn't
+// show. Assumes Dovecot (or Courier) with Maildir++ folders in ~/Maildir;
+// set to false for other layouts.
+$config['mailfilter_folders'] = true;

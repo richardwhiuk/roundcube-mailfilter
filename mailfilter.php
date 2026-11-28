@@ -42,6 +42,7 @@ class mailfilter extends rcube_plugin
 
 		$this->register_action('plugin.mailfilter.rules', [$this, 'rules_action']);
 		$this->register_action('plugin.mailfilter.save', [$this, 'save_action']);
+		$this->register_action('plugin.mailfilter.createfolder', [$this, 'createfolder_action']);
 
 		$rcmail = rcmail::get_instance();
 		if (strpos((string) $rcmail->action, 'plugin.mailfilter') === 0) {
@@ -71,8 +72,127 @@ class mailfilter extends rcube_plugin
 		$rcmail = rcmail::get_instance();
 		$rcmail->output->set_pagetitle($this->gettext('rules'));
 		$rcmail->output->add_label('mailfilter.fixerrors', 'mailfilter.finishediting');
+		$folders = $this->maildir_folders();
+		if ($folders !== null) {
+			$rcmail->output->set_env('mailfilter_folders', $folders);
+		}
 		$rcmail->output->add_handlers(['ruleform' => [$this, 'rule_form']]);
 		$rcmail->output->send('mailfilter.rules');
+	}
+
+	/**
+	 * The user's mail folders as .mailfilter names them: Maildir++ names
+	 * relative to ~/Maildir ("Shopping.Beer 52"), in modified UTF-7 as
+	 * Dovecot stores them on disk. The inbox is left out (it is "Maildir").
+	 *
+	 * Returns null if they can't be listed, or the check is turned off.
+	 */
+	private function maildir_folders()
+	{
+		$rcmail = rcmail::get_instance();
+		if (!$rcmail->config->get('mailfilter_folders', true)) {
+			return null;
+		}
+		try {
+			$storage = $rcmail->get_storage();
+			$list = $storage->list_folders('', '*', 'mail');
+		} catch (Exception $e) {
+			return null;
+		}
+		if (!is_array($list)) {
+			return null;
+		}
+		list($prefix, $delimiter) = $this->personal_namespace($storage);
+		$others = $this->other_namespaces($storage);
+
+		$out = [];
+		foreach ($list as $imap) {
+			if (strtoupper($imap) === 'INBOX') {
+				continue;
+			}
+			// Shared and other users' folders aren't in this user's Maildir.
+			foreach ($others as $p) {
+				if ($p !== '' && strpos($imap, $p) === 0) {
+					continue 2;
+				}
+			}
+			if ($prefix !== '') {
+				if (strpos($imap, $prefix) !== 0) {
+					continue;
+				}
+				$imap = substr($imap, strlen($prefix));
+			}
+			$out[] = $delimiter === '.' ? $imap : str_replace($delimiter, '.', $imap);
+		}
+		sort($out);
+		return $out;
+	}
+
+	/** [prefix, delimiter] of the personal IMAP namespace. */
+	private function personal_namespace($storage)
+	{
+		$delimiter = (string) $storage->get_hierarchy_delimiter();
+		$prefix = '';
+		$ns = $storage->get_namespace('personal');
+		if (is_array($ns) && !empty($ns[0]) && is_array($ns[0])) {
+			$prefix = (string) $ns[0][0];
+			if (!empty($ns[0][1])) {
+				$delimiter = (string) $ns[0][1];
+			}
+		}
+		return [$prefix, $delimiter !== '' ? $delimiter : '.'];
+	}
+
+	/** Prefixes of the shared and other-users IMAP namespaces. */
+	private function other_namespaces($storage)
+	{
+		$out = [];
+		foreach (['other', 'shared'] as $type) {
+			$ns = $storage->get_namespace($type);
+			if (is_array($ns)) {
+				foreach ($ns as $n) {
+					if (is_array($n) && isset($n[0])) {
+						$out[] = (string) $n[0];
+					}
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * AJAX: creates a mail folder, named as .mailfilter names it
+	 * ("Shopping.Beer 52"), and replies with the new list of folders.
+	 */
+	public function createfolder_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$name = (string) rcube_utils::get_input_value('_folder', rcube_utils::INPUT_POST, true);
+
+		// Same rules as the visual editor: Maildir++ segments separated by
+		// dots, none empty, no characters that would break the rule.
+		if ($name === '' || !preg_match('/^[^.\/"\\\\$\r\n]+(\.[^.\/"\\\\$\r\n]+)*$/', $name)) {
+			return $this->folder_error($this->gettext('folderinvalid'));
+		}
+
+		$storage = $rcmail->get_storage();
+		list($prefix, $delimiter) = $this->personal_namespace($storage);
+		$imap = $prefix . ($delimiter === '.' ? $name : str_replace('.', $delimiter, $name));
+
+		if (!$storage->folder_exists($imap) && !$storage->create_folder($imap, true)) {
+			return $this->folder_error($this->gettext('foldercreatefailed'));
+		}
+
+		$rcmail->output->command('plugin.mailfilter_folders', ['folders' => $this->maildir_folders() ?: []]);
+		$rcmail->output->show_message('mailfilter.foldercreated', 'confirmation');
+		$rcmail->output->send();
+	}
+
+	private function folder_error($message)
+	{
+		$rcmail = rcmail::get_instance();
+		$rcmail->output->command('plugin.mailfilter_folder_error', ['message' => $message]);
+		$rcmail->output->send();
 	}
 
 	public function save_action()

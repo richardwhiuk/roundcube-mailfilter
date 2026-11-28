@@ -15,6 +15,25 @@ rcmail.addEventListener('init', function () {
 		rcmail.enable_command('plugin.mailfilter.save', !!form && dirty);
 	}
 
+	// Creating a folder: ask the server, which replies with the new list of
+	// folders (or an error).
+	var pendingFolder = null;
+	function createFolder(name) {
+		return new Promise(function (resolve, reject) {
+			pendingFolder = { resolve: resolve, reject: reject };
+			rcmail.http_post('plugin.mailfilter.createfolder', { _folder: name }, rcmail.set_busy(true, 'loading'));
+		});
+	}
+	rcmail.addEventListener('plugin.mailfilter_folders', function (args) {
+		window.MailfilterEditor && window.MailfilterEditor.setFolders(args.folders);
+		if (pendingFolder) pendingFolder.resolve();
+		pendingFolder = null;
+	});
+	rcmail.addEventListener('plugin.mailfilter_folder_error', function (args) {
+		if (pendingFolder) pendingFolder.reject(new Error(args.message));
+		pendingFolder = null;
+	});
+
 	// Upgrade the textarea to the syntax-checking editor if it loaded.
 	if (textarea && window.MailfilterEditor) {
 		try {
@@ -24,7 +43,10 @@ rcmail.addEventListener('init', function () {
 				}),
 				// After a rejected save, the rules shown aren't the saved ones.
 				unsaved: !!rcmail.env.mailfilter_unsaved,
-				onDirtyChange: setDirty
+				onDirtyChange: setDirty,
+				// The mail folders that exist (missing if IMAP couldn't be asked).
+				folders: rcmail.env.mailfilter_folders || null,
+				createFolder: createFolder
 			});
 			dirty = editor.isDirty();
 		} catch (e) {

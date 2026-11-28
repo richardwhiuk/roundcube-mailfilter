@@ -1,6 +1,8 @@
 // Human-readable descriptions of visual model items, for the visual editor
 // and its filter box.
 
+import { decodeMUTF7 } from './utf7.js';
+
 export const MATCH_LABELS = {
 	domain: 'domain is',
 	subdomain: 'subdomain of',
@@ -13,7 +15,7 @@ export const MATCH_LABELS = {
 
 /** "Shopping.Beer 52" -> "Shopping › Beer 52"; "" -> "Inbox". */
 export function folderLabel(folder) {
-	return folder === '' ? 'Inbox' : folder.split('.').join(' › ');
+	return folder === '' ? 'Inbox' : folder.split('.').map(decodeMUTF7).join(' › ');
 }
 
 // Where a raw /pattern/ looks, from its flags (see maildrop's Search::init).

@@ -12,7 +12,9 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, undo, redo } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { linter, lintGutter, lintKeymap, forceLinting } from '@codemirror/lint';
-import { check, highlight } from './maildrop-syntax.js';
+import { check, highlight, Lexer } from './maildrop-syntax.js';
+import { setFolders, setFolderCreator, foldersKnown, folderExists, onFoldersChange } from './visual/folders.js';
+import { folderToInput } from './visual/drafts.js';
 import { readVisual } from './visual/model.js';
 import { mountVisual } from './visual/view.jsx';
 
@@ -91,6 +93,33 @@ function diagnostics(view, serverField) {
 		const line = doc.line(e.line);
 		out.push({ from: line.from, to: Math.max(line.to, line.from), severity: 'error', message: e.message, source: 'server' });
 	}
+	out.push(...missingFolders(doc.toString()));
+	return out;
+}
+
+// Warnings for deliveries to Maildir folders that don't exist: maildrop
+// would put the mail in a plain file of that name instead.
+function missingFolders(text) {
+	if (!foldersKnown()) return [];
+	const out = [];
+	const lex = new Lexer(text);
+	let prev = null;
+	for (;;) {
+		const t = lex.token();
+		if (t.type === 'eof' || t.type === 'error') break;
+		if ((prev?.type === 'tokento' || prev?.type === 'tokencc') && (t.type === 'qstring' || t.type === 'sqstring')) {
+			const m = /^Maildir(?:\/\.([^/]+?))?\/?$/.exec(t.str);
+			if (m && !(t.type === 'qstring' && t.str.includes('$')) && !folderExists(m[1] ?? '')) {
+				out.push({
+					from: t.from,
+					to: t.to,
+					severity: 'warning',
+					message: `There's no folder “${folderToInput(m[1])}”. maildrop doesn't create folders: mail for it would end up in a file that isn't shown as a folder.`,
+				});
+			}
+		}
+		prev = t;
+	}
 	return out;
 }
 
@@ -136,11 +165,17 @@ function buildTabs() {
  *   so it counts as changed until saved.
  * options.onDirtyChange(dirty): called when the rules start or stop
  *   differing from the saved file.
+ * options.folders: the folders that exist (Maildir++ names, e.g.
+ *   "Shopping.Beer 52"), so missing ones can be flagged; omit if unknown.
+ * options.createFolder(name): creates a folder, returning a Promise that
+ *   resolves once setFolders() has been called with the new list.
  * Returns { view, hasErrors(), focusFirstError(), showTab(name), currentTab(),
  *   isEditing(), isDirty() }.
  */
 export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
+	if (options.folders) setFolders(options.folders);
+	if (options.createFolder) setFolderCreator(options.createFolder);
 	const { wrap, tabs, panels, dirty: dirtyMark } = buildTabs();
 	let docVersion = 0; // bumped on every edit, to know when to re-read
 
@@ -199,6 +234,8 @@ export function attach(textarea, options = {}) {
 	textarea.parentNode.insertBefore(wrap, textarea.nextSibling);
 	textarea.style.display = 'none';
 	forceLinting(view);
+	// Re-check folder warnings when the list of folders changes.
+	onFoldersChange(() => forceLinting(view));
 
 	// Shows a position in the code editor.
 	const showCode = (offset) => {
@@ -307,4 +344,4 @@ export function attach(textarea, options = {}) {
 	};
 }
 
-window.MailfilterEditor = { attach, check };
+window.MailfilterEditor = { attach, check, setFolders };

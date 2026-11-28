@@ -62,8 +62,19 @@ cp config.inc.php.dist config.inc.php
 | `mailfilter_helper` | `/usr/local/bin/mailfilter-rules` | Path to the helper. Must match the sudoers rule exactly. |
 | `mailfilter_strip_domain` | `false` | Set to `true` if users log in as `alice@example.com` but the system account is `alice`. |
 | `mailfilter_gdbm` | `true` | Set to `false` if `maildrop -v` doesn't say "GDBM/DB extensions enabled". The syntax check then rejects `gdbmopen()` and the other GDBM functions, as maildrop does. |
+| `mailfilter_folders` | `true` | Check rules against the user's mail folders (listed over IMAP) and offer to create missing ones. Set to `false` if mail isn't stored as Maildir++ folders in `~/Maildir` (e.g. Dovecot's `LAYOUT=fs`). |
 
 You can skip this step if the defaults suit you.
+
+**Why missing folders matter:** maildrop doesn't create folders. If a rule
+delivers to `Maildir/.Some.Folder` and that folder doesn't exist, maildrop
+creates a plain file called `.Some.Folder` and appends the mail to it. IMAP
+clients won't show that file, and it then stops the real folder being created.
+The editor flags such rules and offers a **Create folder** button, which
+creates the folder over IMAP the same way Roundcube's own folder settings do.
+Folder names in `.mailfilter` must match Dovecot's names on disk, which use
+modified UTF-7 for anything other than plain ASCII (`Café` is `Caf&AOk-`, and
+`&` is `&-`). The editor converts them for you.
 
 ## 3. Install the helper
 
