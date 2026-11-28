@@ -638,7 +638,7 @@ test('dialog: after adding, move this message and others the rule applies to', a
 	const m = (uid, from) => ({ uid, ...headers({ from: [addr(from)] }) });
 	found({ total: 3, messages: [m('7', 'a@shop.example.com'), m('8', 'me@example.com'), m('9', 'b@shop.example.com')] });
 	await d.settle();
-	assert.match(d.$('label[for=mf-dialog-move-others]').textContent, /Also move 2 other messages in Inbox that this rule now sends to Shopping › Deals/);
+	assert.match(d.$('label[for=mf-dialog-move-others]').textContent, /^Also move the 2 other messages in Inbox that match this rule$/);
 	assert.equal(d.$('#mf-dialog-move-others').checked, false);
 	d.$('#mf-dialog-move-others').click();
 	await d.settle();
@@ -657,6 +657,7 @@ test('dialog: after adding, only the others, and nothing ticked', async () => {
 	await d.view.submit();
 	await d.settle();
 	assert.match(d.el.textContent, /Only the newest 1 of 450 possible matches were checked/);
+	assert.equal(d.$('label[for=mf-dialog-move-others]').textContent, 'Also move the other message in Inbox that matches this rule');
 	d.$('#mf-dialog-move-this').click();
 	await d.settle();
 	assert.equal(d.canSubmit(), false, 'nothing ticked');
@@ -675,7 +676,7 @@ test('dialog: after adding, no others found, a search error, a move error', asyn
 	await d.settle();
 	await d.view.submit();
 	await d.settle();
-	assert.match(d.el.textContent, /No other messages in Inbox would go to Junk with this rule/);
+	assert.match(d.el.textContent, /No other messages in Inbox match this rule\./);
 	d.host.moveResult = () => Promise.reject(new d.window.Error('The messages could not be moved.'));
 	await d.view.submit();
 	await d.settle();

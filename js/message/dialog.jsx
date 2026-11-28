@@ -373,7 +373,10 @@ function toMove(saved, data) {
 	return uids;
 }
 
-const messageCount = (n) => (n === 1 ? '1 other message' : `${n} other messages`);
+// "Also move the other message in Inbox that matches this rule".
+const alsoMove = (n, source) => (n === 1
+	? `Also move the other message in ${source} that matches this rule`
+	: `Also move the ${n} other messages in ${source} that match this rule`);
 
 // After the rule is added: moving this message, and others like it.
 function Moving({ saved, source, busy, error, onChange }) {
@@ -385,15 +388,13 @@ function Moving({ saved, source, busy, error, onChange }) {
 	} else if (others && others.state === 'error') {
 		found = <p class="mf-dialog-hint">{others.error}</p>;
 	} else if (others && others.uids.length === 0) {
-		found = <p class="mf-dialog-hint">No other messages in {source} would go to {target} with this rule.</p>;
+		found = <p class="mf-dialog-hint">No other messages in {source} match this rule.</p>;
 	} else if (others) {
 		found = (
 			<div class="mf-dialog-move-option">
 				<input type="checkbox" id="mf-dialog-move-others" checked={saved.tickOthers} disabled={busy}
 					onChange={(e) => onChange({ tickOthers: e.currentTarget.checked })} />
-				<label for="mf-dialog-move-others">
-					Also move {messageCount(others.uids.length)} in {source} that this rule now sends to {target}
-				</label>
+				<label for="mf-dialog-move-others">{alsoMove(others.uids.length, source)}</label>
 				{others.total > others.checked && (
 					<div class="mf-dialog-hint">Only the newest {others.checked} of {others.total} possible matches were checked.</div>
 				)}
