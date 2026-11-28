@@ -1,16 +1,17 @@
 // The visual view of a .mailfilter file: collapsible sections made from
 // top-level comments, rules as cards with their nested rules, a filter box,
-// and editing (forms for rules, actions and comments; adding from
-// templates; deleting).
+// editing (forms for rules, actions and comments; adding from templates;
+// deleting) and moving (drag and drop, Move up/down, Move to section).
 //
 // The model (doc) is edited in place with the operations from model.js;
 // after each change the new text goes to the code editor (api.onChange).
 
 import { render } from 'preact';
+import Sortable from 'sortablejs';
 import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
 	sections as makeSections, printVisual, printVisualWithPositions, conditionText, actionText,
-	insertItem, removeItem, updateItem, makeItem,
+	insertItem, removeItem, updateItem, makeItem, moveItem, moveSection, findItem,
 } from './model.js';
 import { testParts, joinWord, actionParts, searchText, commentText } from './labels.js';
 import {
@@ -334,10 +335,142 @@ function TemplatePicker({ onPick, onCancel, nested }) {
 }
 
 // ---------------------------------------------------------------------------
+// Drag and drop
+
+// Makes a list sortable by dragging (SortableJS). SortableJS moves DOM nodes
+// itself, which Preact wouldn't expect, so when a drag ends the node is put
+// back where it was and onDrop(itemEl, listEl, beforeEl) applies the move to
+// the model instead; Preact then re-renders from the model.
+function useSortable(el, { group, handle, draggable, disabled, onDrop }) {
+	const drop = useRef(onDrop);
+	drop.current = onDrop;
+	const instance = useRef(null);
+	// Layout effects, so a list is draggable as soon as it is shown.
+	useLayoutEffect(() => {
+		if (!el) return undefined;
+		let origin = null;
+		const root = () => el.closest('.mf-visual');
+		const s = Sortable.create(el, {
+			group,
+			handle,
+			draggable,
+			disabled: !!disabled,
+			animation: 150,
+			fallbackOnBody: true,
+			swapThreshold: 0.65,
+			emptyInsertThreshold: 10,
+			ghostClass: 'mf-drag-ghost',
+			chosenClass: 'mf-drag-chosen',
+			dragClass: 'mf-drag-moving',
+			onStart(e) {
+				origin = { parent: e.from, next: e.item.nextSibling };
+				root()?.classList.add('mf-dragging');
+			},
+			onEnd(e) {
+				root()?.classList.remove('mf-dragging');
+				const item = e.item;
+				const list = item.parentNode;
+				let before = item.nextElementSibling;
+				while (before && !before.dataset.id && !before.dataset.key) before = before.nextElementSibling;
+				const moved = !(list === origin.parent && item.nextSibling === origin.next);
+				origin.parent.insertBefore(item, origin.next);
+				if (moved) drop.current(item, list, before);
+			},
+		});
+		instance.current = s;
+		return () => {
+			s.destroy();
+			instance.current = null;
+		};
+	}, [el]);
+	useLayoutEffect(() => {
+		instance.current?.option('disabled', !!disabled);
+	});
+}
+
+// A list of items that rules, actions and comments can be dragged into.
+// parentId: the rule it belongs to (null at the top level); sectionKey: the
+// section (top level); zone: 'first' for the drop zone of a rule without
+// sub-rules (drops become its first sub-rule), 'end' for a collapsed
+// section's drop zone.
+function ItemList({ cls, parentId, sectionKey, zone, ctx, children }) {
+	const [el, setEl] = useState(null);
+	useSortable(el, {
+		group: 'mf-items',
+		handle: '.mf-handle',
+		draggable: '.mf-draggable',
+		disabled: ctx.dragDisabled,
+		onDrop: (item, list, before) => ctx.dropItem(item.dataset.id, list, before?.dataset.id ?? null),
+	});
+	return (
+		<ul class={cls} ref={setEl} data-parent={parentId ?? ''} data-section={sectionKey ?? ''} data-zone={zone ?? ''}>
+			{children}
+		</ul>
+	);
+}
+
+function Handle({ cls = 'mf-handle' }) {
+	return <span class={cls} title="Drag to move" aria-hidden="true">⠿</span>;
+}
+
+// Keys on a card: Enter edits, Alt+Up/Down moves.
+function cardKeys(ctx, item, onEdit) {
+	return (e) => {
+		if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+			e.preventDefault();
+			e.stopPropagation();
+			ctx.moveBy(item, e.key === 'ArrowUp' ? -1 : 1);
+		} else if (e.key === 'Enter' && e.target === e.currentTarget) {
+			e.preventDefault();
+			onEdit();
+		}
+	};
+}
+
+function MoveTools({ ctx, item }) {
+	return (
+		<>
+			<Tool label="Move up (Alt+↑)" icon="↑" onClick={() => ctx.moveBy(item, -1)} />
+			<Tool label="Move down (Alt+↓)" icon="↓" onClick={() => ctx.moveBy(item, 1)} />
+			<Tool label="Move to section…" icon="⇥" onClick={() => ctx.openMoveMenu(item.id)} />
+		</>
+	);
+}
+
+function Unreachable({ ctx, id }) {
+	return ctx.unreachable.has(id)
+		? (
+			<span class="mf-unreachable"
+				title="An earlier action at this level already delivers or discards the mail, so this never runs.">
+				never reached
+			</span>
+		)
+		: null;
+}
+
+// "Move to section…": a list of the sections to move an item to.
+function SectionMenu({ ctx, id }) {
+	const ref = useAutofocus();
+	return (
+		<div class="mf-picker mf-section-menu" role="group" aria-label="Move to section" ref={ref}
+			onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); ctx.closeMoveMenu(); } }}>
+			<div class="mf-picker-title">Move to the end of section:</div>
+			<ul>
+				{ctx.sectionList.map(({ key, title }) => (
+					<li><button type="button" class="mf-picker-item" onClick={() => ctx.moveToSection(id, key)}>{title}</button></li>
+				))}
+			</ul>
+			<button type="button" class="btn btn-secondary button mf-cancel" onClick={ctx.closeMoveMenu}>Cancel</button>
+		</div>
+	);
+}
+
+// ---------------------------------------------------------------------------
 // Items
 
 function Item({ item, ctx, otherwise }) {
 	const editing = ctx.editing;
+	const menu = ctx.moveMenu === item.id && <SectionMenu ctx={ctx} id={item.id} />;
 	if (item.kind === 'comment') {
 		if (editing?.kind === 'comment' && editing.id === item.id) {
 			return (
@@ -345,13 +478,19 @@ function Item({ item, ctx, otherwise }) {
 					onCancel={ctx.cancel} onDone={(lines) => ctx.saveComment(item, lines)} /></li>
 			);
 		}
+		const edit = () => ctx.edit({ kind: 'comment', id: item.id });
 		return (
-			<li class="mf-comment-row" onClick={() => ctx.edit({ kind: 'comment', id: item.id })}>
-				<span class="mf-comment-text">{commentText(item.text)}</span>
-				<Tools>
-					<Tool label="Edit comment" icon="✎" onClick={() => ctx.edit({ kind: 'comment', id: item.id })} />
-					<Tool label="Delete comment" icon="🗑" cls="mf-tool-delete" onClick={() => ctx.remove(item.id)} />
-				</Tools>
+			<li class="mf-draggable" data-id={item.id}>
+				<div class="mf-comment-row mf-card" tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
+					<Handle />
+					<span class="mf-comment-text">{commentText(item.text)}</span>
+					<Tools>
+						<Tool label="Edit comment" icon="✎" onClick={edit} />
+						<MoveTools ctx={ctx} item={item} />
+						<Tool label="Delete comment" icon="🗑" cls="mf-tool-delete" onClick={() => ctx.remove(item.id)} />
+					</Tools>
+				</div>
+				{menu}
 			</li>
 		);
 	}
@@ -362,15 +501,21 @@ function Item({ item, ctx, otherwise }) {
 					onDone={(a) => ctx.saveAction(item, a)} /></li>
 			);
 		}
+		const edit = () => ctx.edit({ kind: 'action', id: item.id });
 		return (
-			<li class="mf-action-row" onClick={() => ctx.edit({ kind: 'action', id: item.id })}>
-				<span class="mf-spacer" />{' '}
-				<Action action={item.action} otherwise={otherwise} />
-				<Tools>
-					<Tool label="Edit action" icon="✎" onClick={() => ctx.edit({ kind: 'action', id: item.id })} />
-					<Tool label="Delete action" icon="🗑" cls="mf-tool-delete" onClick={() => ctx.remove(item.id)} />
-					<Tool label="Show in the code editor" icon="</>" cls="mf-show-code" onClick={() => ctx.showCode(ctx.positions.get(item.id))} />
-				</Tools>
+			<li class="mf-draggable" data-id={item.id}>
+				<div class="mf-action-row mf-card" tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
+					<Handle />{' '}
+					<Action action={item.action} otherwise={otherwise} />
+					<Unreachable ctx={ctx} id={item.id} />
+					<Tools>
+						<Tool label="Edit action" icon="✎" onClick={edit} />
+						<MoveTools ctx={ctx} item={item} />
+						<Tool label="Delete action" icon="🗑" cls="mf-tool-delete" onClick={() => ctx.remove(item.id)} />
+						<Tool label="Show in the code editor" icon="</>" cls="mf-show-code" onClick={() => ctx.showCode(ctx.positions.get(item.id))} />
+					</Tools>
+				</div>
+				{menu}
 			</li>
 		);
 	}
@@ -384,6 +529,7 @@ function Rule({ item, ctx }) {
 	const inline = children.length === 1 && children[0].kind === 'action' && !inserting;
 	const open = !ctx.collapsedRules.has(item.id) || inserting;
 	const isEditing = editing?.kind === 'rule' && editing.id === item.id;
+	const edit = () => ctx.edit({ kind: 'rule', id: item.id });
 
 	const card = isEditing
 		? (
@@ -391,8 +537,9 @@ function Rule({ item, ctx }) {
 				onDone={(d) => ctx.saveRule(item, d)} />
 		)
 		: (
-			<div class="mf-rule-row" onClick={() => ctx.edit({ kind: 'rule', id: item.id })}>
+			<div class="mf-rule-row mf-card" tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
 				<div class="mf-rule-line">
+					<Handle />
 					{!inline && children.length > 0
 						? (
 							<button type="button" class="mf-toggle" aria-expanded={open ? 'true' : 'false'}
@@ -404,9 +551,11 @@ function Rule({ item, ctx }) {
 					<span class="mf-if">If</span>{' '}
 					<Condition condition={item.condition} />
 					{!inline && !open && <span class="mf-hidden-count">{children.length} inside</span>}
+					<Unreachable ctx={ctx} id={item.id} />
 					<Tools>
-						<Tool label="Edit rule" icon="✎" onClick={() => ctx.edit({ kind: 'rule', id: item.id })} />
+						<Tool label="Edit rule" icon="✎" onClick={edit} />
 						<Tool label="Add a sub-rule" icon="＋" onClick={() => ctx.addSubRule(item)} />
+						<MoveTools ctx={ctx} item={item} />
 						<Tool label="Delete rule" icon="🗑" cls="mf-tool-delete" onClick={() => ctx.remove(item.id)} />
 						<Tool label="Show in the code editor" icon="</>" cls="mf-show-code" onClick={() => ctx.showCode(ctx.positions.get(item.id))} />
 					</Tools>
@@ -422,15 +571,21 @@ function Rule({ item, ctx }) {
 		);
 
 	return (
-		<li class="mf-rule">
+		<li class="mf-rule mf-draggable" data-id={item.id}>
 			{card}
+			{ctx.moveMenu === item.id && <SectionMenu ctx={ctx} id={item.id} />}
 			{!inline && open && (children.length > 0 || inserting) && (
-				<ul class="mf-items mf-children">
+				<ItemList cls="mf-items mf-children" parentId={item.id} ctx={ctx}>
 					{ctx.list(children, item.id, (c, n) => (
 						<Item key={c.id} item={c} ctx={ctx}
 							otherwise={c.kind === 'action' && children.slice(0, n).some((x) => x.kind === 'rule')} />
 					))}
-				</ul>
+				</ItemList>
+			)}
+			{/* A rule without sub-rules: a thin zone, just under the card, to
+			    drop a rule into as its first sub-rule. */}
+			{(inline || children.length === 0) && !inserting && !isEditing && (
+				<ItemList cls="mf-drop-zone" parentId={item.id} zone="first" ctx={ctx} />
 			)}
 		</li>
 	);
@@ -441,15 +596,23 @@ function Section({ section, sectionKey, open, onToggle, ctx, filtering }) {
 	const n = ruleCount(items);
 	const editing = ctx.editing;
 	const editingHeading = editing?.kind === 'heading' && editing.key === sectionKey;
+	const showItems = open || heading.length === 0;
 	return (
-		<section class="mf-section">
+		<section class={'mf-section' + (heading.length ? ' mf-section-movable' : '')} data-key={sectionKey}>
 			{heading.length > 0 && (editingHeading
 				? (
 					<CommentEditor multiline lines={heading.map((c) => commentText(c.text))} label="Edit section heading"
 						onCancel={ctx.cancel} onDone={(lines) => ctx.saveHeading(heading, lines, sectionKey)} />
 				)
 				: (
-					<h3 class="mf-section-heading">
+					<h3 class="mf-section-heading"
+						onKeyDown={(e) => {
+							if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+								e.preventDefault();
+								ctx.moveSectionBy(sectionKey, e.key === 'ArrowUp' ? -1 : 1);
+							}
+						}}>
+						<Handle cls="mf-handle mf-section-handle" />
 						<button type="button" class="mf-section-toggle" aria-expanded={open ? 'true' : 'false'} onClick={onToggle}>
 							<Chevron open={open} />
 							<span class="mf-section-title">
@@ -459,18 +622,24 @@ function Section({ section, sectionKey, open, onToggle, ctx, filtering }) {
 						</button>
 						<Tools>
 							<Tool label="Edit section heading" icon="✎" onClick={() => ctx.edit({ kind: 'heading', key: sectionKey })} />
+							<Tool label="Move section up (Alt+↑)" icon="↑" onClick={() => ctx.moveSectionBy(sectionKey, -1)} />
+							<Tool label="Move section down (Alt+↓)" icon="↓" onClick={() => ctx.moveSectionBy(sectionKey, 1)} />
 							<Tool label="Delete section heading (keeps its rules)" icon="🗑" cls="mf-tool-delete"
 								onClick={() => ctx.removeAll(heading.map((c) => c.id))} />
 							<Tool label="Show in the code editor" icon="</>" cls="mf-show-code" onClick={() => ctx.showCode(ctx.positions.get(heading[0].id))} />
 						</Tools>
 					</h3>
 				))}
-			{(open || heading.length === 0) && (
-				<ul class="mf-items">
-					{ctx.list(items, null, (item) => <Item key={item.id} item={item} ctx={ctx} />, sectionKey)}
-				</ul>
-			)}
-			{(open || heading.length === 0) && !filtering && !ctx.insertionAt(sectionKey) && (
+			{showItems
+				? (
+					<ItemList cls="mf-items" sectionKey={sectionKey} ctx={ctx}>
+						{ctx.list(items, null, (item) => <Item key={item.id} item={item} ctx={ctx} />, sectionKey)}
+					</ItemList>
+				)
+				// Collapsed: a thin zone under the heading, to drop items at
+				// the end of the section.
+				: <ItemList cls="mf-drop-zone" sectionKey={sectionKey} zone="end" ctx={ctx} />}
+			{showItems && !filtering && !ctx.insertionAt(sectionKey) && (
 				<button type="button" class="mf-add-rule" onClick={() => ctx.addRule(section, sectionKey)}>+ Add rule</button>
 			)}
 		</section>
@@ -503,6 +672,11 @@ function VisualView({ result, api }) {
 	const [editing, setEditing] = useState(null);
 	const [version, setVersion] = useState(0);
 	const [error, setError] = useState(null);
+	const [moveMenu, setMoveMenu] = useState(null); // item id with "Move to section" open
+	const [status, setStatus] = useState(''); // announced to screen readers
+	const [focusAfter, setFocusAfter] = useState(null); // { id } or { key } to focus after a move
+	const [sectionsEl, setSectionsEl] = useState(null);
+	const viewRef = useRef(null);
 	const timer = useRef(null);
 
 	// Debounce the filter box: filtering ~800 rules on every key is wasteful.
@@ -534,6 +708,21 @@ function VisualView({ result, api }) {
 	const index = useMemo(() => new Map(
 		allSections.flatMap((s) => s.items.map((i) => [i.id, searchText(i).toLowerCase()])),
 	), [allSections]);
+	// Items after an action at the same level: the action delivers or
+	// discards the mail and stops, so they never run.
+	const unreachable = useMemo(() => {
+		const out = new Set();
+		const walk = (items) => {
+			let stopped = false;
+			for (const i of items) {
+				if (stopped && i.kind !== 'comment') out.add(i.id);
+				if (i.kind === 'action') stopped = true;
+				if (i.kind === 'rule') walk(i.children);
+			}
+		};
+		if (doc) walk(doc.items);
+		return out;
+	}, [doc, version]);
 	const folders = useMemo(() => {
 		const set = new Set(['']);
 		const walk = (items) => items.forEach((i) => {
@@ -544,13 +733,35 @@ function VisualView({ result, api }) {
 		return [...set].map(folderToInput).sort((a, b) => a.localeCompare(b));
 	}, [doc, version]);
 
+	useLayoutEffect(() => {
+		if (!focusAfter || !viewRef.current) return;
+		const el = focusAfter.id
+			? viewRef.current.querySelector(`[data-id="${focusAfter.id}"] > .mf-card`)
+			: [...viewRef.current.querySelectorAll('[data-key]')]
+				.find((s) => s.dataset.key === focusAfter.key)?.querySelector('.mf-section-toggle');
+		el?.focus();
+		setFocusAfter(null);
+	}, [focusAfter, version]);
+
+	// Sections can be dragged by their headings.
+	useSortable(sectionsEl, {
+		group: 'mf-sections',
+		handle: '.mf-section-handle',
+		draggable: '.mf-section-movable',
+		disabled: !!filter || (!!editing && editing.kind !== 'pick'),
+		onDrop: (el, list, before) => ctx.dropSection(el.dataset.key, before?.dataset.key ?? null),
+	});
+
 	if (!result.ok) return <Unsupported result={result} showCode={api.showCode} />;
 
 	// Applies a change to the model, then sends the new text to the code
 	// editor.
-	const commit = (fn, after = null) => {
+	const commit = (fn, after = null, { focus = null, say = '' } = {}) => {
 		try {
-			fn(doc);
+			if (fn(doc) === false) {
+				if (say) setStatus(say);
+				return;
+			}
 		} catch (e) {
 			setError(e.message);
 			return;
@@ -559,7 +770,33 @@ function VisualView({ result, api }) {
 		api.onChange(printVisual(doc));
 		setVersion((v) => v + 1);
 		setEditing(after);
+		setMoveMenu(null);
+		if (focus) setFocusAfter(focus);
+		setStatus(say);
 	};
+
+	const titleOf = (n) => (allSections[n].heading.length ? allSections[n].heading.map((c) => commentText(c.text)).join(' / ') : 'Top of the file');
+
+	// Moves an item into the list of parentId (a rule) or of a section
+	// (parentId null), before the item beforeId, or at the end.
+	const moveTo = (id, parentId, beforeId, sectionKey, say) => commit((d) => {
+		const target = parentId ? findItem(d, parentId).item.children : d.items;
+		const post = target.filter((i) => i.id !== id);
+		let index;
+		if (beforeId) {
+			index = post.findIndex((i) => i.id === beforeId);
+		} else if (parentId) {
+			index = post.length;
+		} else {
+			const s = allSections[keys.indexOf(sectionKey)];
+			const members = s ? [...s.heading, ...s.items].filter((i) => i.id !== id) : [];
+			index = members.length ? post.indexOf(members[members.length - 1]) + 1 : 0;
+		}
+		moveItem(d, id, parentId, index);
+		if (sectionKey && !openSections.has(sectionKey)) setOpenSections(new Set([...openSections, sectionKey]));
+	}, null, { focus: { id }, say });
+
+	const sectionIds = (s) => [...s.heading, ...s.items].map((i) => i.id);
 
 	const sameCondition = (a, b) => conditionText(a) === conditionText(b);
 	const sameAction = (a, b) => actionText(a) === actionText(b);
@@ -575,6 +812,69 @@ function VisualView({ result, api }) {
 		showCode: api.showCode,
 		collapsedRules,
 		editing,
+		unreachable,
+		moveMenu,
+		dragDisabled: !!filter || (!!editing && editing.kind !== 'pick'),
+		sectionList: allSections.map((s, n) => ({ key: keys[n], title: titleOf(n) })),
+		openMoveMenu: (id) => { if (!editing || editing.kind === 'pick') setMoveMenu(id); },
+		closeMoveMenu: () => setMoveMenu(null),
+		moveToSection: (id, key) => moveTo(id, null, null, key, `Moved to ${titleOf(keys.indexOf(key))}.`),
+		dropItem(id, list, beforeId) {
+			const parentId = list.dataset.parent || null;
+			const sectionKey = list.dataset.section || null;
+			if (list.dataset.zone === 'first') {
+				// Into a rule without sub-rules: before its action.
+				const rule = findItem(doc, parentId).item;
+				beforeId = rule.children.find((c) => c.id !== id)?.id ?? null;
+			}
+			moveTo(id, parentId, beforeId, sectionKey, 'Moved.');
+		},
+		// Move up (-1) or down (1). At the top level, an item at the edge of
+		// a section moves into the next section along.
+		moveBy(item, delta) {
+			const f = findItem(doc, item.id);
+			if (!f) return;
+			const word = delta < 0 ? 'up' : 'down';
+			if (f.parentId != null) {
+				const sib = f.parent;
+				const n = f.index + delta;
+				if (n < 0 || n >= sib.length) {
+					setStatus(`Already at the ${delta < 0 ? 'top' : 'bottom'}.`);
+					return;
+				}
+				moveTo(item.id, f.parentId, delta < 0 ? sib[n].id : sib[n + 1]?.id ?? null, null, `Moved ${word}.`);
+				return;
+			}
+			const s = allSections.findIndex((x) => x.items.includes(item));
+			const p = allSections[s].items.indexOf(item);
+			const items = allSections[s].items;
+			if (delta < 0 && p > 0) moveTo(item.id, null, items[p - 1].id, keys[s], `Moved ${word}.`);
+			else if (delta < 0 && s > 0) moveTo(item.id, null, null, keys[s - 1], `Moved up, to the end of ${titleOf(s - 1)}.`);
+			else if (delta > 0 && p < items.length - 1) moveTo(item.id, null, items[p + 2]?.id ?? null, keys[s], `Moved ${word}.`);
+			else if (delta > 0 && s < allSections.length - 1) {
+				moveTo(item.id, null, allSections[s + 1].items[0]?.id ?? null, keys[s + 1], `Moved down, to the start of ${titleOf(s + 1)}.`);
+			} else {
+				setStatus(`Already at the ${delta < 0 ? 'top' : 'bottom'}.`);
+			}
+		},
+		// Moves a section (heading and rules) before another, or to the end.
+		// Nothing can go above the rules before the first heading.
+		dropSection(key, beforeKey) {
+			const s = keys.indexOf(key);
+			let b = beforeKey == null ? -1 : keys.indexOf(beforeKey);
+			if (b === 0 && !allSections[0].heading.length) b = 1;
+			if (b === s || (b === -1 && s === allSections.length - 1)) return;
+			commit((d) => moveSection(d, sectionIds(allSections[s]),
+				b === -1 || b >= allSections.length ? null : allSections[b].heading[0]?.id ?? allSections[b].items[0].id),
+			null, { focus: { key }, say: `Moved section ${titleOf(s)}.` });
+		},
+		moveSectionBy(key, delta) {
+			const s = keys.indexOf(key);
+			const first = allSections[0].heading.length ? 0 : 1;
+			if (delta < 0 && s <= first) return setStatus('Already at the top.');
+			if (delta > 0 && s >= allSections.length - 1) return setStatus('Already at the bottom.');
+			ctx.dropSection(key, delta < 0 ? keys[s - 1] : keys[s + 2] ?? null);
+		},
 		cancel: () => setEditing(null),
 		edit: (what) => {
 			if (editing && editing.kind !== 'pick') return; // finish the open form first
@@ -699,7 +999,8 @@ function VisualView({ result, api }) {
 	};
 
 	return (
-		<div class="mf-visual" onKeyDown={onKeyDown}>
+		<div class="mf-visual" onKeyDown={onKeyDown} ref={viewRef}>
+			<div class="mf-status" role="status" aria-live="polite">{status}</div>
 			<div class="mf-toolbar">
 				<input type="search" class="form-control mf-filter" placeholder="Filter rules…"
 					aria-label="Filter rules" value={query} onInput={(e) => setQuery(e.currentTarget.value)}
@@ -718,7 +1019,7 @@ function VisualView({ result, api }) {
 			</div>
 			{error && <div class="mf-error" role="alert">{error}</div>}
 			<datalist id="mf-folders">{folders.map((f) => <option value={f} />)}</datalist>
-			<div class="mf-sections">
+			<div class="mf-sections" ref={setSectionsEl}>
 				{shown.map(({ section, key }) => (
 					<Section key={key} section={section} sectionKey={key} ctx={ctx} filtering={!!filter}
 						open={!!filter || openSections.has(key) || ctx.insertionAt(key)}

@@ -15,7 +15,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `js/visual/model.js` | The visual editor's model: reads the supported subset of maildrop into sections, rules and actions, and writes it back, keeping untouched rules' text exactly. |
 | `js/visual/labels.js` | Readable descriptions of rules ("From domain is example.com"). |
 | `js/visual/drafts.js` | The rule form's logic: fields and matches on offer, templates for new rules, folder input ("Shopping/Offers"). |
-| `js/visual/view.jsx` | The visual view and its forms (Preact). |
+| `js/visual/view.jsx` | The visual view, its forms, and moving things (Preact; SortableJS for drag and drop). |
 | `editor.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
 | `mailfilter.css` | Editor colours (light, and Elastic's dark mode). |
 | `bin/mailfilter-rules` | The sudo helper, which also runs maildrop's own check before saving. |
@@ -92,8 +92,15 @@ where they differ. Add such inputs to `tests/cases.mjs`.
 npm run build                  # writes editor.min.js
 ```
 
-Commit `editor.min.js` with any change to `js/`. The bundle is about 400 KB
-(about 130 KB gzipped), mostly CodeMirror's own code.
+Commit `editor.min.js` with any change to `js/`. The bundle is about 470 KB
+(about 150 KB gzipped), mostly CodeMirror's own code.
+
+Drag and drop uses SortableJS. SortableJS moves page elements itself, and
+Preact, which draws the page, doesn't expect that. So when a drag ends,
+`useSortable` in `view.jsx` puts the element back and applies the move to
+the model instead, and Preact redraws. jsdom can't run real drag gestures,
+so `tests/visual-move.test.mjs` moves the element the way SortableJS would
+and then calls SortableJS's own drop handlers.
 
 ## The visual editor
 

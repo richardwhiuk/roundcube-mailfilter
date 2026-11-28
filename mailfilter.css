@@ -380,3 +380,53 @@ html.dark-mode .mf-test-lead { color: #d2a8ff; }
 html.dark-mode .mf-problem { color: #ff7b72; }
 html.dark-mode .mf-add-rule { border-color: #56646c; color: #a8b4b8; }
 html.dark-mode .mf-error { background: #4a2125; color: #ffa198; }
+
+/* ---- Moving: drag handles, drop zones, keyboard focus ---- */
+
+.mf-handle {
+	cursor: grab;
+	color: #b0b7bf;
+	padding: 0 .15em;
+	user-select: none;
+	touch-action: none;
+}
+.mf-handle:hover { color: #555; }
+.mf-section-heading .mf-handle { padding-left: .3em; }
+
+.mf-card:focus-visible { outline: 2px solid #37beff; outline-offset: 1px; }
+.mf-card:focus-within .mf-tools { visibility: visible; }
+
+/* Drop zones: a rule without sub-rules, and a collapsed section. Thin, so
+   the page doesn't jump about when dragging starts; SortableJS accepts
+   drops within a few pixels of them. */
+.mf-drop-zone { list-style: none; margin: 0 0 0 2.2em; padding: 0; min-height: 4px; }
+.mf-dragging .mf-drop-zone { border-left: 2px dashed #b8c4cc; }
+.mf-dragging .mf-drop-zone:empty { min-height: 6px; }
+
+.mf-drag-ghost > .mf-card, .mf-drag-ghost.mf-section { opacity: .4; border-style: dashed; }
+.mf-drag-chosen > .mf-card { border-color: #37beff; }
+.mf-dragging .mf-items { min-height: 6px; }
+
+.mf-unreachable {
+	padding: 0 .45em;
+	border-radius: 1em;
+	font-size: 80%;
+	background: #fff4d6;
+	color: #7a5300;
+	white-space: nowrap;
+}
+
+/* Announcements for screen readers only. */
+.mf-status {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+html.dark-mode .mf-handle { color: #56646c; }
+html.dark-mode .mf-handle:hover { color: #a8b4b8; }
+html.dark-mode .mf-dragging .mf-drop-zone { border-left-color: #56646c; }
+html.dark-mode .mf-unreachable { background: #4a3a14; color: #ffd27a; }

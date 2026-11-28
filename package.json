@@ -18,6 +18,7 @@
     "@codemirror/view": "^6.44.2",
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
-    "preact": "^11.2.0"
+    "preact": "^11.2.0",
+    "sortablejs": "^1.15.7"
   }
 }

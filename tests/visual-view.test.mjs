@@ -27,7 +27,7 @@ function load(text, options) {
 // Leaves out the card tool buttons and "+ Add rule" buttons.
 const words = (el) => {
 	const copy = el.cloneNode(true);
-	for (const e of copy.querySelectorAll('.mf-tools, .mf-add-rule, .mf-chevron')) e.parentNode.removeChild(e);
+	for (const e of copy.querySelectorAll('.mf-tools, .mf-add-rule, .mf-chevron, .mf-handle')) e.parentNode.removeChild(e);
 	return copy.textContent.replace(/\s+/g, ' ').trim();
 };
 

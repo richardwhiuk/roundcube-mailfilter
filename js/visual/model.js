@@ -604,18 +604,60 @@ function validate(item) {
 
 /** Finds an item: { item, parent (items array), index, depth }. */
 export function findItem(doc, id) {
-	const walk = (items, depth) => {
+	// parentId: the rule containing the item, or null at the top level.
+	const walk = (items, depth, parentId) => {
 		for (let index = 0; index < items.length; index++) {
 			const item = items[index];
-			if (item.id === id) return { item, parent: items, index, depth };
+			if (item.id === id) return { item, parent: items, index, depth, parentId };
 			if (item.kind === 'rule') {
-				const r = walk(item.children, depth + 1);
+				const r = walk(item.children, depth + 1, item.id);
 				if (r) return r;
 			}
 		}
 		return null;
 	};
-	return walk(doc.items, 0);
+	return walk(doc.items, 0, null);
+}
+
+/**
+ * Moves a run of top-level items (a section: its heading and items) so it
+ * comes before the top-level item beforeId, or to the end (beforeId null).
+ * Blank lines are kept around the moved run, so that headings on either
+ * side don't merge into one.
+ */
+export function moveSection(doc, ids, beforeId) {
+	const block = ids.map((id) => {
+		const i = doc.items.findIndex((x) => x.id === id);
+		if (i < 0) throw new Error('no top-level item ' + id);
+		return doc.items[i];
+	});
+	if (beforeId != null && ids.includes(beforeId)) return;
+	const start = doc.items.indexOf(block[0]);
+	doc.items.splice(start, block.length);
+	// Whatever now follows the gap keeps its place; if it is first, it
+	// loses any leading blank line.
+	if (start === 0) fixFirst(doc.items);
+	else separate(doc.items, start);
+
+	const index = beforeId == null ? doc.items.length : doc.items.findIndex((x) => x.id === beforeId);
+	if (index < 0) throw new Error('no top-level item ' + beforeId);
+	block[0].leading = null;
+	doc.items.splice(index, 0, ...block);
+	if (index === 0) {
+		block[0].leading = '';
+		fixFirst(doc.items.slice(block.length));
+	} else {
+		separate(doc.items, index);
+	}
+	separate(doc.items, index + block.length);
+}
+
+// Makes sure a top-level comment at items[i] is separated from the item
+// before it by a blank line, so it stays a heading of its own.
+function separate(items, i) {
+	const item = items[i];
+	if (!item || i === 0 || item.kind !== 'comment') return;
+	if (item.leading == null || !/\n[ \t]*\n/.test(item.leading)) item.leading = '\n\n';
 }
 
 function childrenOf(doc, parentId) {
