@@ -118,8 +118,13 @@ function buildTabs() {
 		panels[name].hidden = true;
 		list.appendChild(tabs[name]);
 	}
-	wrap.append(list, panels.visual, panels.code);
-	return { wrap, tabs, panels };
+	// Shown while the rules differ from the saved file. Outside the tablist,
+	// which may only contain tabs.
+	const dirty = el('span', { class: 'mailfilter-dirty', 'aria-live': 'polite' });
+	const strip = el('div', { class: 'mailfilter-tabstrip' });
+	strip.append(list, dirty);
+	wrap.append(strip, panels.visual, panels.code);
+	return { wrap, tabs, panels, dirty };
 }
 
 /**
@@ -127,13 +132,29 @@ function buildTabs() {
  * simple enough to show visually) and a Code tab.
  *
  * options.serverErrors: [{ line, message }] from a rejected save.
+ * options.unsaved: the text shown isn't the saved file (a rejected save),
+ *   so it counts as changed until saved.
+ * options.onDirtyChange(dirty): called when the rules start or stop
+ *   differing from the saved file.
  * Returns { view, hasErrors(), focusFirstError(), showTab(name), currentTab(),
- *   isEditing() }.
+ *   isEditing(), isDirty() }.
  */
 export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
-	const { wrap, tabs, panels } = buildTabs();
+	const { wrap, tabs, panels, dirty: dirtyMark } = buildTabs();
 	let docVersion = 0; // bumped on every edit, to know when to re-read
+
+	// The saved text, to tell whether the rules have changed (null: the
+	// text shown was never saved).
+	const saved = options.unsaved ? null : textarea.value;
+	let dirty = null;
+	const updateDirty = (text) => {
+		const now = saved === null || text !== saved;
+		if (now === dirty) return;
+		dirty = now;
+		dirtyMark.textContent = now ? '● Unsaved changes' : '';
+		options.onDirtyChange?.(now);
+	};
 
 	const view = new EditorView({
 		state: EditorState.create({
@@ -167,6 +188,7 @@ export function attach(textarea, options = {}) {
 					if (u.docChanged) {
 						textarea.value = u.state.doc.toString();
 						docVersion++;
+						updateDirty(textarea.value);
 					}
 				}),
 			],
@@ -263,6 +285,7 @@ export function attach(textarea, options = {}) {
 
 	// Start on the visual view if it can show the rules, unless the server
 	// reported errors (they are marked in the code view).
+	updateDirty(textarea.value);
 	const initial = refreshVisual();
 	showTab(initial.ok && !(options.serverErrors ?? []).length ? 'visual' : 'code');
 
@@ -275,6 +298,7 @@ export function attach(textarea, options = {}) {
 		// Whether a form is open in the visual view (its changes aren't in
 		// the text until it's confirmed).
 		isEditing: () => current === 'visual' && visualEditing,
+		isDirty: () => dirty,
 		hasErrors: () => errors().length > 0,
 		focusFirstError() {
 			const first = errors()[0];

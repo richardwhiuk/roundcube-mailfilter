@@ -140,7 +140,9 @@ class mailfilter extends rcube_plugin
 		$rcmail = rcmail::get_instance();
 
 		if ($this->rules_override !== null) {
+			// A save failed: show the user's edits, which aren't saved.
 			$rules = $this->rules_override;
+			$rcmail->output->set_env('mailfilter_unsaved', true);
 		} else {
 			$result = $this->run_helper('read');
 			if ($result === null) {

@@ -440,3 +440,20 @@ html.dark-mode .mf-handle { color: #56646c; }
 html.dark-mode .mf-handle:hover { color: #a8b4b8; }
 html.dark-mode .mf-dragging .mf-drop-zone { border-left-color: #56646c; }
 html.dark-mode .mf-unreachable { background: #4a3a14; color: #ffd27a; }
+
+/* ---- Unsaved changes ---- */
+
+.mailfilter-tabstrip {
+	display: flex;
+	align-items: flex-end;
+	border-bottom: 1px solid #ccc;
+}
+.mailfilter-tabstrip .mailfilter-tabs { border-bottom: none; flex: 1; }
+.mailfilter-dirty {
+	padding: 0 .4em .45em;
+	color: #9a6700;
+	font-size: 90%;
+	white-space: nowrap;
+}
+html.dark-mode .mailfilter-tabstrip { border-bottom-color: #3c474e; }
+html.dark-mode .mailfilter-dirty { color: #e3b341; }
