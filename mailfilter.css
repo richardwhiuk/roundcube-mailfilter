@@ -220,6 +220,12 @@ html.dark-mode #mailfilter-problems { color: #ff7b72; }
 }
 .mf-condition { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 
+/* A rule card: the "If ..." line, then its action underneath, lined up
+   with "If" (past the 1em chevron/spacer and the .35em gap). */
+.mf-rule-row { display: block; }
+.mf-rule-line { display: flex; align-items: center; flex-wrap: wrap; gap: .35em; }
+.mf-rule-then { margin: .25em 0 0 1.35em; }
+
 .mf-action-chip {
 	white-space: nowrap;
 	padding: .1em .55em;

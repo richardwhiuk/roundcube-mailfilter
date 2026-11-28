@@ -60,6 +60,16 @@ test('shows sections, collapsed, with rule counts', async () => {
 	assert.equal(words($$('.mf-action-row')[0]), 'otherwise → Shopping › Shop');
 });
 
+test('puts the action underneath the condition', async () => {
+	const { $, window } = load('if (/^From:.*@a\\.com/)\n{\n  to "Maildir/.A"\n}\n');
+	await settle(window);
+	const card = $('.mf-rule-row');
+	assert.equal(words(card.querySelector('.mf-rule-line')), 'If From domain is a.com');
+	assert.equal(card.querySelector('.mf-rule-line .mf-action-chip'), null, 'not on the If line');
+	assert.equal(words(card.querySelector('.mf-rule-then')), '→ A');
+	assert.equal(card.lastElementChild.className, 'mf-rule-then', 'after the If line');
+});
+
 test('collapses a rule with nested rules', async () => {
 	const { $, $$, window } = load(fixture);
 	$$('.mf-section-toggle')[4].click();

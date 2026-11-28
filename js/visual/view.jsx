@@ -75,20 +75,26 @@ function Item({ item, ctx, otherwise }) {
 	return (
 		<li class="mf-rule">
 			<div class="mf-rule-row">
-				{!inline && children.length > 0
-					? (
-						<button type="button" class="mf-toggle" aria-expanded={open ? 'true' : 'false'}
-							aria-label={open ? 'Collapse rule' : 'Expand rule'} onClick={() => ctx.toggleRule(item.id)}>
-							<Chevron open={open} />
-						</button>
-					)
-					: <span class="mf-spacer" />}
-				<span class="mf-if">If</span>{' '}
-				<Condition condition={item.condition} />
+				<div class="mf-rule-line">
+					{!inline && children.length > 0
+						? (
+							<button type="button" class="mf-toggle" aria-expanded={open ? 'true' : 'false'}
+								aria-label={open ? 'Collapse rule' : 'Expand rule'} onClick={() => ctx.toggleRule(item.id)}>
+								<Chevron open={open} />
+							</button>
+						)
+						: <span class="mf-spacer" />}
+					<span class="mf-if">If</span>{' '}
+					<Condition condition={item.condition} />
+					{!inline && !open && <span class="mf-hidden-count">{children.length} inside</span>}
+					<ShowCode id={item.id} ctx={ctx} label="Show this rule in the code editor" />
+				</div>
 				{inline && ' '}
-				{inline && <Action action={children[0].action} />}
-				{!inline && !open && <span class="mf-hidden-count">{children.length} inside</span>}
-				<ShowCode id={item.id} ctx={ctx} label="Show this rule in the code editor" />
+				{inline && (
+					<div class="mf-rule-then">
+						<Action action={children[0].action} />
+					</div>
+				)}
 			</div>
 			{!inline && open && children.length > 0 && (
 				<ul class="mf-items mf-children">
