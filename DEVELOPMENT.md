@@ -81,7 +81,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
-| `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, and `mail.js`'s command. |
+| `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, moving (ticks, batches, Stop, failures, missing folders), and `mail.js`'s command. |
 | `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, moving messages afterwards, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
 
 **What the tests can't check.** jsdom has no layout and can't perform drag
@@ -277,8 +277,7 @@ posts the whole new file with that hash (`plugin.mailfilter.addrule`).
 The **Run rules** button sits next to Select / Threads / Options above the
 message list (the `listcontrols` template container). It checks the
 folder's messages, or the selected ones if there are several, against the
-rules, and shows what the rules would do. It changes nothing yet; moving
-comes in the next phase.
+rules, shows what the rules would do, and moves the groups you tick.
 
 - `scan_action()` lists the folder's message UIDs and reads the rules.
   `scanheaders_action()` then returns batches of 200 with their headers as
@@ -301,6 +300,15 @@ comes in the next phase.
 - The scan runs one batch at a time with progress. **Stop**, changing
   between the selection and the whole folder, or closing the dialog
   abandons the batch in flight.
+- **Moving** is enabled once the check has finished or been stopped. Each
+  "Move to" group has a tick (on by default), and the main button says how
+  many will move. Groups move one after another in batches of 500 through
+  `move_action()` (with `_quiet`, so there's one report at the end rather
+  than one per batch). A folder that doesn't exist is created first. Moved
+  messages leave their group, so after **Stop** or a failure, what's still
+  listed is what's left, and Move again picks it up. Stop takes effect
+  before the next batch: a batch already sent can't be called back. The
+  message list and unread counts refresh afterwards.
 - It's off in searches across several folders, where the list has no
   single folder.
 

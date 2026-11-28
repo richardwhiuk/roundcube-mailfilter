@@ -34,7 +34,12 @@ window.MailfilterRun = {
 	 * Shows the dialog's content in el. host: {
 	 *   scan() -> Promise of { uids, folder, folders, rules },
 	 *   headers(uids, fields) -> Promise of { messages },
+	 *   move(uids, folder) -> Promise, createFolder(name) -> Promise,
+	 *   refresh(), setSubmit({ enabled, text }),
 	 *   selection (selected UIDs), mboxName, rulesUrl }
 	 */
-	open: mountRun,
+	open(el, host) {
+		setFolderCreator(host.createFolder);
+		return mountRun(el, host);
+	},
 };

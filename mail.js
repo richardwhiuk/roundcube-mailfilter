@@ -302,6 +302,12 @@ rcmail.addEventListener('init', function () {
 		var view = null;
 		var dialog = openDialog(rcmail.gettext('mailfilter.runrules'), 'mf-run-dialog', [
 			{
+				text: rcmail.gettext('mailfilter.move'),
+				'class': 'mainaction btn btn-primary mf-dialog-add',
+				disabled: true,
+				click: function () { view.submit(); }
+			},
+			{
 				text: rcmail.gettext('close'),
 				'class': 'cancel btn btn-secondary mf-dialog-cancel',
 				click: function () { dialog.popup.dialog('close'); }
@@ -320,6 +326,22 @@ rcmail.addEventListener('init', function () {
 			headers: function (uids, fields) {
 				return request('scanheaders', 'plugin.mailfilter.scanheaders',
 					{ _mbox: mbox, _uids: uids.join(','), _fields: JSON.stringify(fields) }, true, true);
+			},
+			move: function (uids, folder) {
+				return request('move', 'plugin.mailfilter.move',
+					{ _mbox: mbox, _uids: uids.join(','), _folder: folder, _quiet: 1 }, true, true);
+			},
+			createFolder: function (name) {
+				return request('folder', 'plugin.mailfilter.createfolder', { _folder: name }, true);
+			},
+			setSubmit: function (button) {
+				var b = dialog.popup.parent().find('.mf-dialog-add');
+				b.prop('disabled', !button.enabled);
+				b.text(button.text);
+			},
+			// Moved messages may include the one being shown.
+			refresh: function () {
+				refresh(true);
 			}
 		});
 	}, false);

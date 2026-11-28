@@ -38,8 +38,8 @@ them from the browser without logging in to the server.
   rule is added, it can move the message, and others the rule applies to,
   into the folder straight away.
 - **Run rules on a folder.** A button above the message list checks the
-  folder's messages, or the selected ones, against your rules and shows what
-  they would do with each.
+  folder's messages, or the selected ones, against your rules, shows what
+  they would do, and moves the messages into the folders the rules choose.
 - **Unsaved changes** are marked, with Save and Discard buttons and a warning
   before you leave the page.
 

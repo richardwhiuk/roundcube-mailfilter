@@ -90,7 +90,7 @@ function run({ n = 450, selection = [], rules = fixture, folder = '', scanError 
 	const { window } = dom;
 	window.eval(bundle);
 	const all = mailbox(n);
-	const calls = { scan: 0, headers: [] };
+	const calls = { scan: 0, headers: [], moves: [], created: [], refresh: 0, submit: [] };
 	let hold = null; // when set, header requests wait for release()
 	const host = {
 		selection,
@@ -106,6 +106,20 @@ function run({ n = 450, selection = [], rules = fixture, folder = '', scanError 
 			if (hold) return new Promise((r) => hold.push(() => r(go())));
 			return go();
 		},
+		moveResult: () => Promise.resolve({ count: 1 }),
+		move(uids, folder) {
+			calls.moves.push({ uids: [...uids], folder });
+			const go = () => host.moveResult(uids, folder);
+			if (hold) return new Promise((r, j) => hold.push(() => go().then(r, j)));
+			return go();
+		},
+		createFolder(name) {
+			calls.created.push(name);
+			window.MailfilterMessage.setFolders(['Shopping.Shop', 'Shopping.Wine', name]);
+			return Promise.resolve();
+		},
+		refresh() { calls.refresh++; },
+		setSubmit(b) { calls.submit.push({ ...b }); },
 	};
 	const el = window.document.getElementById('d');
 	const view = window.MailfilterRun.open(el, host);
@@ -115,6 +129,7 @@ function run({ n = 450, selection = [], rules = fixture, folder = '', scanError 
 	const rows = () => $$('.mf-run-group').map((r) => [r.querySelector('.mf-run-what').textContent, r.querySelector('.mf-run-count').textContent]);
 	return {
 		window, el, view, host, calls, $, $$, settle, rows,
+		submit: () => calls.submit[calls.submit.length - 1],
 		holdRequests: () => { hold = []; },
 		release: () => { const h = hold; hold = []; h.forEach((f) => f()); },
 	};
@@ -235,6 +250,104 @@ test('dialog: an empty folder', async () => {
 	assert.equal(r.calls.headers.length, 0);
 });
 
+// --- Moving -----------------------------------------------------------------------------
+
+test('moving: the ticked groups, in batches, then refresh', async () => {
+	const r = run({ n: 1500 });
+	await r.settle();
+	await r.settle();
+	await r.settle();
+	assert.deepEqual(r.rows().slice(0, 2), [['Move to Shopping › Shop', '500'], ['Move to Shopping › Wine', '200']]);
+	assert.deepEqual(r.submit(), { enabled: true, text: 'Move 700 messages' });
+	// Untick Wine.
+	r.$$('.mf-run-tick input')[1].click();
+	await r.settle();
+	assert.deepEqual(r.submit(), { enabled: true, text: 'Move 500 messages' });
+	assert.equal(r.$$('.mf-run-none .mf-run-tick').length, 0, 'only moves can be ticked');
+	await r.view.submit();
+	await r.settle();
+	assert.deepEqual(r.calls.moves.map((m) => [m.folder, m.uids.length]), [['Shopping.Shop', 500]]);
+	assert.equal(r.$('.mf-run-moving').textContent, 'Moved 500 messages.');
+	assert.equal(r.calls.refresh, 1);
+	assert.deepEqual(r.rows()[0], ['Move to Shopping › Wine', '200'], 'what was moved is no longer listed');
+	assert.deepEqual(r.submit(), { enabled: false, text: 'Move' }, 'Wine is still unticked');
+	assert.equal(r.calls.created.length, 0);
+});
+
+test('moving: more than one batch, progress and Stop', async () => {
+	const r = run({ n: 4500 });
+	for (let i = 0; i < 8; i++) await r.settle();
+	assert.deepEqual(r.rows()[0], ['Move to Shopping › Shop', '1,500']);
+	r.$$('.mf-run-tick input')[1].click(); // just Shop: 1,500 in three batches
+	await r.settle();
+	r.holdRequests();
+	r.view.submit();
+	await r.settle();
+	assert.match(r.$('.mf-run-moving').textContent, /Moved 0 of 1,500 messages…Stop/);
+	assert.equal(r.submit().enabled, false, 'not while moving');
+	assert.equal(r.$$('.mf-run-tick input')[0].disabled, true);
+	r.release();
+	await r.settle();
+	assert.match(r.$('.mf-run-moving').textContent, /Moved 500 of 1,500 messages…/);
+	// The second batch has been sent: Stop takes effect before the third.
+	r.$('.mf-run-moving .mf-run-stop').click();
+	r.release();
+	await r.settle();
+	assert.equal(r.$('.mf-run-moving').textContent, 'Stopped after moving 1,000 of 1,500 messages. The rest are still listed below.');
+	assert.equal(r.calls.moves.length, 2);
+	assert.deepEqual(r.rows().find(([what]) => what === 'Move to Shopping › Shop'), ['Move to Shopping › Shop', '500']);
+	assert.equal(r.calls.refresh, 1);
+	assert.deepEqual(r.submit(), { enabled: true, text: 'Move 500 messages' }, 'the rest can be moved');
+});
+
+test('moving: a failure partway keeps the rest', async () => {
+	const r = run({ n: 3000 });
+	for (let i = 0; i < 5; i++) await r.settle();
+	let n = 0;
+	r.host.moveResult = () => (n++ ? Promise.reject(new r.window.Error('The messages could not be moved.')) : Promise.resolve({}));
+	await r.view.submit();
+	await r.settle();
+	assert.equal(r.$('.mf-run-moving').textContent,
+		'Moved 500 of 1,400 messages, then: The messages could not be moved. The rest are still listed below.');
+	assert.deepEqual(r.rows().slice(0, 2), [['Move to Shopping › Shop', '500'], ['Move to Shopping › Wine', '400']]);
+	assert.equal(r.calls.refresh, 1);
+
+	const f = run({ n: 30 });
+	await f.settle();
+	await f.settle();
+	f.host.moveResult = () => Promise.reject(new f.window.Error('The messages could not be moved.'));
+	await f.view.submit();
+	await f.settle();
+	assert.equal(f.$('.mf-run-moving').textContent, 'The messages could not be moved.');
+	assert.equal(f.calls.refresh, 0, 'nothing moved, nothing to refresh');
+});
+
+test('moving: a folder that does not exist is created first', async () => {
+	const rules = 'if (/^From:.*@shop\\.example\\.com/)\n{\n  to "Maildir/.Brand New"\n}\n';
+	const r = run({ n: 9, rules });
+	await r.settle();
+	await r.settle();
+	await r.view.submit();
+	await r.settle();
+	assert.deepEqual(r.calls.created, ['Brand New']);
+	assert.deepEqual(r.calls.moves.map((m) => m.folder), ['Brand New']);
+	assert.equal(r.$('.mf-run-moving').textContent, 'Moved 3 messages.');
+});
+
+test('moving: not before the check has finished or been stopped', async () => {
+	const r = run();
+	r.holdRequests();
+	await r.settle();
+	r.release();
+	await r.settle();
+	assert.equal(r.submit().enabled, false, 'still checking');
+	await r.view.submit();
+	assert.equal(r.calls.moves.length, 0);
+	r.$('.mf-run-stop').click();
+	await r.settle();
+	assert.deepEqual(r.submit(), { enabled: true, text: 'Move 93 messages' }, 'what was found so far');
+});
+
 // --- mail.js -------------------------------------------------------------------------
 
 function mail(env = {}) {
@@ -292,9 +405,10 @@ test('mail.js: Run rules scans the folder, quietly, in batches', async () => {
 	m.select(['3', '4']);
 	m.cmd().fn();
 	assert.equal(m.dialog().title, 'mailfilter.runrules');
-	assert.equal(m.dialog().buttons.length, 1, 'just Close');
+	assert.deepEqual(plain(m.dialog().buttons.map((b) => b.text)), ['mailfilter.move', 'close']);
+	assert.equal(m.dialog().buttons[0].disabled, true);
 	assert.deepEqual(plain(m.requests[0]), { action: 'plugin.mailfilter.scan', params: { _mbox: 'Lists' }, method: 'GET' });
-	m.fire('plugin.mailfilter_scan', { uids: [1, 2, 3, 4], folder: 'Lists', folders: [], rules: 'if (/^From:.*@a\\.com/)\n{\n  to "Maildir/.A"\n}\n' });
+	m.fire('plugin.mailfilter_scan', { uids: [1, 2, 3, 4], folder: 'Lists', folders: ['A', 'Lists'], rules: 'if (/^From:.*@a\\.com/)\n{\n  to "Maildir/.A"\n}\n' });
 	await m.settle();
 	const busyBefore = m.busy();
 	const req = m.requests[1];
@@ -307,6 +421,12 @@ test('mail.js: Run rules scans the folder, quietly, in batches', async () => {
 	await m.settle();
 	assert.match(m.dialog().body.textContent, /Your rules would move 1 of them/);
 	m.dialog().buttons[0].click();
+	await m.settle();
+	assert.deepEqual(plain(m.requests.at(-1)), {
+		action: 'plugin.mailfilter.move', method: 'POST',
+		params: { _mbox: 'Lists', _uids: '3', _folder: 'A', _quiet: 1 },
+	});
+	m.dialog().buttons[1].click();
 	assert.equal(m.dialog().closed, true);
 	assert.equal(m.dialog().body.isConnected, false);
 });

@@ -842,7 +842,10 @@ class mailfilter extends rcube_plugin
 			$rcmail->output->command('set_unread_count', $f, (int) $storage->count($f, 'UNSEEN', true), $f === 'INBOX');
 		}
 		$rcmail->output->command('plugin.mailfilter_moved', ['count' => count($uids)]);
-		$rcmail->output->show_message('mailfilter.moved', 'confirmation', ['count' => count($uids)]);
+		// "Run rules" moves in many batches and reports once at the end.
+		if (!rcube_utils::get_input_value('_quiet', rcube_utils::INPUT_POST)) {
+			$rcmail->output->show_message('mailfilter.moved', 'confirmation', ['count' => count($uids)]);
+		}
 		$rcmail->output->send();
 	}
 

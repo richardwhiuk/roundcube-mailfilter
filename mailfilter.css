@@ -568,6 +568,18 @@ html.dark-mode .mf-dialog-error { background: #4a2125; color: #ffa198; }
 .mf-run-move .mf-run-what { font-weight: 600; }
 .mf-run-here, .mf-run-none, .mf-run-forward, .mf-run-discard, .mf-run-unknown { color: #555; }
 .mf-run-note { font-weight: normal; color: #9a6700; }
+.mf-run-tick { display: flex; gap: .45em; align-items: baseline; margin: 0; font-weight: inherit; }
+.mf-run-tick input { margin: 0; flex: none; }
+.mf-run-moving { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; margin: 0 0 .6em; padding: .4em .6em; border-radius: 4px; background: #eef5fb; }
+.mf-run-moving progress { flex: 1 1 10em; }
+.mf-run-moving .btn, .mf-run-moving .button { margin: 0; }
+.mf-run-moving-done { background: #e6f4ea; }
+.mf-run-moving-stopped, .mf-run-moving-error { background: #fff8c5; }
+.mf-run-checked { color: #555; font-size: 92%; }
+html.dark-mode .mf-run-moving { background: #1d2a33; }
+html.dark-mode .mf-run-moving-done { background: #1c3324; }
+html.dark-mode .mf-run-moving-stopped, html.dark-mode .mf-run-moving-error { background: #3b3214; color: #f2d98a; }
+html.dark-mode .mf-run-checked { color: #a8b4b8; }
 .mf-run-toggle { border: 0; background: none; padding: 0; color: #0b6ec4; cursor: pointer; font: inherit; }
 .mf-run-toggle:hover { text-decoration: underline; }
 .mf-run-messages td { border-top: 0; padding-top: 0; }
