@@ -165,3 +165,77 @@ test('a failed create shows the reason', async () => {
 	assert.match(p.$('.mf-warning').textContent, /could not be created/);
 	assert.equal(p.$('.mf-create-folder').disabled, false, 'can try again');
 });
+
+// --- Alerts on sections, collapsed rules, and the toolbar ---------------------
+
+const alertsFixture = `# Shop
+
+if (/^From:.*@a\\.com/)
+{
+  to "Maildir/.Missing"
+}
+
+if (/^From:.*@b\\.com/)
+{
+  if (/^Subject:.*x/)
+  {
+    to "Maildir/.Also.Missing"
+  }
+
+  to "Maildir/.Junk"
+}
+
+# Fine
+
+if (/^From:.*@c\\.com/)
+{
+  to "Maildir/.Junk"
+
+  exit
+}
+`;
+
+test('collapsed sections show how many alerts they hide', async () => {
+	const p = page(alertsFixture);
+	await p.settle();
+	const badge = (title) => p.$$('.mf-section').find((s) => s.querySelector('.mf-section-title').textContent === title)
+		?.querySelector('.mf-alert-count');
+	assert.equal(badge('Shop').textContent, '⚠ 2');
+	assert.equal(badge('Shop').title, "2 folders that don't exist");
+	assert.equal(badge('Fine').textContent, '⚠ 1');
+	assert.equal(badge('Fine').title, '1 rule that is never reached');
+});
+
+test('a collapsed rule shows the alerts of its sub-rules', async () => {
+	const p = page(alertsFixture);
+	p.$('.mf-expand-all').click();
+	await p.settle();
+	const rule = p.$$('li.mf-rule').find((r) => r.querySelector('.mf-rule-row').textContent.includes('b.com'));
+	assert.equal(rule.querySelector('.mf-rule-line .mf-alert-count'), null, 'open: the sub-rule shows its own');
+	rule.querySelector('.mf-toggle').click();
+	await p.settle();
+	assert.equal(rule.querySelector('.mf-rule-line .mf-alert-count').textContent, '⚠ 1');
+});
+
+test('the toolbar counts alerts, and shows only those rules when pressed', async () => {
+	const p = page(alertsFixture);
+	await p.settle();
+	const button = p.$('.mf-problems');
+	assert.equal(button.textContent.trim(), '⚠ 3 need attention');
+	button.click();
+	await p.settle();
+	assert.equal(p.$('.mf-problems').getAttribute('aria-pressed'), 'true');
+	const rows = p.$$('.mf-sections > .mf-section > ul > li.mf-rule > .mf-rule-row');
+	assert.equal(rows.length, 3, 'only rules with alerts, sections open');
+	assert.equal(p.$('.mf-summary').textContent, '3 of 3 rules shown');
+	p.$('.mf-problems').click();
+	await p.settle();
+	assert.equal(p.$('.mf-problems').getAttribute('aria-pressed'), 'false');
+});
+
+test('no alerts, no toolbar button', async () => {
+	const p = page(fixture);
+	await p.settle();
+	assert.equal(p.$('.mf-problems'), null);
+	assert.equal(p.$$('.mf-alert-count').length, 0);
+});

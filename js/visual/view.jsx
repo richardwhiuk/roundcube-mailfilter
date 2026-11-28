@@ -482,6 +482,26 @@ function Unreachable({ ctx, id }) {
 		: null;
 }
 
+// Alerts (folders that don't exist, rules that never run) are counted for
+// each item including everything inside it, so collapsed rules and
+// sections can show what they hide.
+const NO_ALERTS = { missing: 0, unreachable: 0 };
+const addAlerts = (a, b) => ({ missing: a.missing + b.missing, unreachable: a.unreachable + b.unreachable });
+const alertTotal = (a) => a.missing + a.unreachable;
+
+function describeAlerts(a) {
+	const parts = [];
+	if (a.missing) parts.push(`${a.missing} ${a.missing === 1 ? "folder that doesn't" : "folders that don't"} exist`);
+	if (a.unreachable) parts.push(`${a.unreachable} ${a.unreachable === 1 ? 'rule that is' : 'rules that are'} never reached`);
+	return parts.join(', ');
+}
+
+function AlertBadge({ alerts }) {
+	if (!alertTotal(alerts)) return null;
+	const text = describeAlerts(alerts);
+	return <span class="mf-alert-count" title={text} aria-label={text}>⚠ {alertTotal(alerts)}</span>;
+}
+
 // "Move to section…": a list of the sections to move an item to.
 function SectionMenu({ ctx, id }) {
 	const ref = useAutofocus();
@@ -585,6 +605,9 @@ function Rule({ item, ctx }) {
 					<span class="mf-if">If</span>{' '}
 					<Condition condition={item.condition} />
 					{!inline && !open && <span class="mf-hidden-count">{children.length} inside</span>}
+					{!inline && !open && (
+						<AlertBadge alerts={children.map((c) => ctx.alerts.get(c.id) ?? NO_ALERTS).reduce(addAlerts, NO_ALERTS)} />
+					)}
 					<Unreachable ctx={ctx} id={item.id} />
 					<Tools>
 						<Tool label="Edit rule" icon="✎" onClick={edit} />
@@ -653,6 +676,7 @@ function Section({ section, sectionKey, open, onToggle, ctx, filtering }) {
 								{heading.map((c) => <span class="mf-section-line">{commentText(c.text)}</span>)}
 							</span>
 							<span class="mf-count">{n === 0 ? 'empty' : n === 1 ? '1 rule' : `${n} rules`}</span>
+							<AlertBadge alerts={items.map((i) => ctx.alerts.get(i.id) ?? NO_ALERTS).reduce(addAlerts, NO_ALERTS)} />
 						</button>
 						<Tools>
 							<Tool label="Edit section heading" icon="✎" onClick={() => ctx.edit({ kind: 'heading', key: sectionKey })} />
@@ -708,6 +732,7 @@ function VisualView({ result, api }) {
 	const [error, setError] = useState(null);
 	const [moveMenu, setMoveMenu] = useState(null); // item id with "Move to section" open
 	const [status, setStatus] = useState(''); // announced to screen readers
+	const [problemsOnly, setProblemsOnly] = useState(false); // show only items with alerts
 	const [focusAfter, setFocusAfter] = useState(null); // { id } or { key } to focus after a move
 	const [sectionsEl, setSectionsEl] = useState(null);
 	const viewRef = useRef(null);
@@ -757,6 +782,23 @@ function VisualView({ result, api }) {
 		if (doc) walk(doc.items);
 		return out;
 	}, [doc, version]);
+	// Alerts for each item, including everything inside it.
+	const alerts = useMemo(() => {
+		const map = new Map();
+		const walk = (item) => {
+			let a = {
+				missing: item.kind === 'action' && item.action.type === 'folder' && !folderExists(item.action.folder) ? 1 : 0,
+				unreachable: unreachable.has(item.id) ? 1 : 0,
+			};
+			if (item.kind === 'rule') a = item.children.map(walk).reduce(addAlerts, a);
+			map.set(item.id, a);
+			return a;
+		};
+		if (doc) doc.items.forEach(walk);
+		return map;
+	}, [doc, version, unreachable]);
+	const allAlerts = doc ? doc.items.map((i) => alerts.get(i.id)).reduce(addAlerts, NO_ALERTS) : NO_ALERTS;
+
 	// Redraw when the list of folders changes (e.g. one was created).
 	useEffect(() => onFoldersChange(() => setVersion((v) => v + 1)), []);
 
@@ -787,7 +829,7 @@ function VisualView({ result, api }) {
 		group: 'mf-sections',
 		handle: '.mf-section-handle',
 		draggable: '.mf-section-movable',
-		disabled: !!filter || (!!editing),
+		disabled: !!filter || problemsOnly || !!editing,
 		onDrop: (el, list, before) => ctx.dropSection(el.dataset.key, before?.dataset.key ?? null),
 	});
 
@@ -853,7 +895,8 @@ function VisualView({ result, api }) {
 		editing,
 		unreachable,
 		moveMenu,
-		dragDisabled: !!filter || (!!editing),
+		dragDisabled: !!filter || problemsOnly || !!editing,
+		alerts,
 		sectionList: allSections.map((s, n) => ({ key: keys[n], title: titleOf(n) })),
 		openMoveMenu: (id) => { if (!editing) setMoveMenu(id); },
 		closeMoveMenu: () => setMoveMenu(null),
@@ -1019,6 +1062,15 @@ function VisualView({ result, api }) {
 		}).filter((x) => x.match);
 	}
 
+	// "Needs attention": only items with alerts, in sections that are open.
+	if (problemsOnly) {
+		shown = shown.map(({ section, key }) => {
+			const items = section.items.filter((i) => alertTotal(alerts.get(i.id) ?? NO_ALERTS) > 0);
+			return { section: { ...section, items }, key, match: items.length > 0 };
+		}).filter((x) => x.match);
+	}
+	const narrowed = !!filter || problemsOnly;
+
 	const total = allSections.reduce((n, s) => n + ruleCount(s.items), 0);
 	const matching = shown.reduce((n, x) => n + ruleCount(x.section.items), 0);
 	const allOpen = () => setOpenSections(new Set(keys));
@@ -1050,16 +1102,25 @@ function VisualView({ result, api }) {
 					<button type="button" class="btn btn-secondary button mf-undo" title="Undo (Ctrl+Z)" onClick={api.undo}>Undo</button>
 					<button type="button" class="btn btn-secondary button mf-redo" title="Redo (Ctrl+Shift+Z)" onClick={api.redo}>Redo</button>
 				</span>
+				{(alertTotal(allAlerts) > 0 || problemsOnly) && (
+					<button type="button" class={'btn btn-secondary button mf-problems' + (problemsOnly ? ' active' : '')}
+						aria-pressed={problemsOnly ? 'true' : 'false'} title={describeAlerts(allAlerts) || 'Nothing needs attention'}
+						onClick={() => setProblemsOnly(!problemsOnly)}>
+						⚠ {alertTotal(allAlerts)} need{alertTotal(allAlerts) === 1 ? 's' : ''} attention
+					</button>
+				)}
 				<span class="mf-summary" aria-live="polite">
-					{filter ? `${matching} of ${total} rules match` : `${total} rules in ${allSections.filter((s) => s.heading.length).length} sections`}
+					{narrowed
+						? `${matching} of ${total} rules ${filter ? 'match' : 'shown'}`
+						: `${total} rules in ${allSections.filter((s) => s.heading.length).length} sections`}
 				</span>
 			</div>
 			{error && <div class="mf-error" role="alert">{error}</div>}
 			<datalist id="mf-folders">{folders.map((f) => <option value={f} />)}</datalist>
 			<div class="mf-sections" ref={setSectionsEl}>
 				{shown.map(({ section, key }) => (
-					<Section key={key} section={section} sectionKey={key} ctx={ctx} filtering={!!filter}
-						open={!!filter || openSections.has(key) || ctx.insertionAt(key)}
+					<Section key={key} section={section} sectionKey={key} ctx={ctx} filtering={narrowed}
+						open={narrowed || openSections.has(key) || ctx.insertionAt(key)}
 						onToggle={() => {
 							const next = new Set(openSections);
 							if (next.has(key)) next.delete(key);
@@ -1079,6 +1140,7 @@ function VisualView({ result, api }) {
 						})} />
 				)}
 				{filter && shown.length === 0 && <p class="mf-empty">No rules match “{query.trim()}”.</p>}
+				{!filter && problemsOnly && shown.length === 0 && <p class="mf-empty">Nothing needs attention.</p>}
 				{!filter && allSections.length === 0 && !editing && (
 					<div class="mf-empty">
 						<p>There are no rules yet.</p>
