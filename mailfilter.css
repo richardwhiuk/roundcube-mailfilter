@@ -295,6 +295,8 @@ html.dark-mode #mailfilter-problems { color: #ff7b72; }
 }
 .mf-test-lead { width: 2.6em; font-weight: 600; color: #8b2fc9; }
 .mf-editor .form-control { width: auto; display: inline-block; height: auto; padding: .25em .5em; }
+/* Dropdowns: keep room for the skin's arrow, drawn at the right. */
+.mf-editor select.form-control { padding-right: 2em; }
 .mf-editor .mf-value-input, .mf-editor .mf-folder-input, .mf-editor .mf-address-input { flex: 1 1 14em; min-width: 10em; }
 .mf-editor .mf-header-input { width: 9em; }
 .mf-not-toggle { display: inline-flex; align-items: center; gap: .2em; margin: 0; font-weight: normal; color: #555; }
