@@ -639,8 +639,7 @@ test('dialog: after adding, move this message and others the rule applies to', a
 	found({ total: 3, messages: [m('7', 'a@shop.example.com'), m('8', 'me@example.com'), m('9', 'b@shop.example.com')] });
 	await d.settle();
 	assert.match(d.$('label[for=mf-dialog-move-others]').textContent, /^Also move the 2 other messages in Inbox that match this rule$/);
-	assert.equal(d.$('#mf-dialog-move-others').checked, false);
-	d.$('#mf-dialog-move-others').click();
+	assert.equal(d.$('#mf-dialog-move-others').checked, true, 'ticked at first');
 	await d.settle();
 	await d.view.submit();
 	await d.settle();
@@ -658,6 +657,7 @@ test('dialog: after adding, only the others, and nothing ticked', async () => {
 	await d.settle();
 	assert.match(d.el.textContent, /Only the newest 1 of 450 possible matches were checked/);
 	assert.equal(d.$('label[for=mf-dialog-move-others]').textContent, 'Also move the other message in Inbox that matches this rule');
+	d.$('#mf-dialog-move-others').click();
 	d.$('#mf-dialog-move-this').click();
 	await d.settle();
 	assert.equal(d.canSubmit(), false, 'nothing ticked');
@@ -945,7 +945,6 @@ test('mail.js: after adding, find and move messages, then refresh the list', asy
 	assert.equal(search.params._mbox, 'INBOX');
 	m.fire('plugin.mailfilter_candidates', { total: 1, messages: [{ uid: '5', ...headers({ from: [addr('y@new.example')] }) }] });
 	await m.settle();
-	m.dialog().body.querySelector('#mf-dialog-move-others').click();
 	await m.settle();
 	m.dialog().buttons[0].click();
 	await m.settle();

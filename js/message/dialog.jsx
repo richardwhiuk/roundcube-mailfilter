@@ -131,7 +131,7 @@ function Dialog({ host, api }) {
 			host.done({ moved: 0 });
 			return;
 		}
-		setSaved({ folder, tickThis: true, tickOthers: false, others: search ? { state: 'loading' } : null });
+		setSaved({ folder, tickThis: true, tickOthers: true, others: search ? { state: 'loading' } : null });
 		host.setStep('move');
 		if (search) {
 			host.candidates(data.mbox, data.uid, search).then(
