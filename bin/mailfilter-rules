@@ -1,0 +1,77 @@
+#!/bin/sh
+#
+# mailfilter-rules - read or write the invoking user's ~/.mailfilter
+#
+# Run by the Roundcube mailfilter plugin via sudo as the mail user:
+#
+#   sudo -n -u <user> /usr/local/bin/mailfilter-rules read
+#   sudo -n -u <user> /usr/local/bin/mailfilter-rules write < new-rules
+#
+# The file location is derived from the real uid, never from arguments or
+# the environment, so the caller can only touch the target user's own file.
+#
+# Exit codes: 0 success, 1 error, 2 usage.
+
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 077
+
+MAX_BYTES=65536
+
+err() {
+	echo "mailfilter-rules: $*" >&2
+	exit 1
+}
+
+usage() {
+	echo "usage: mailfilter-rules read|write" >&2
+	exit 2
+}
+
+[ $# -eq 1 ] || usage
+
+uid=$(id -u)
+[ "$uid" -ne 0 ] || err "refusing to run as root"
+
+home=$(getent passwd "$uid" | cut -d: -f6)
+[ -n "$home" ] || err "no passwd entry for uid $uid"
+[ -d "$home" ] || err "home directory $home does not exist"
+
+file="$home/.mailfilter"
+
+if [ -L "$file" ]; then
+	err "$file is a symlink; refusing to touch it"
+fi
+
+case "$1" in
+read)
+	if [ -e "$file" ]; then
+		cat -- "$file"
+	fi
+	;;
+write)
+	tmp=$(mktemp "$home/.mailfilter.XXXXXX")
+	trap 'rm -f -- "$tmp"' EXIT HUP INT TERM
+
+	head -c $((MAX_BYTES + 1)) > "$tmp"
+	size=$(wc -c < "$tmp")
+	if [ "$size" -gt "$MAX_BYTES" ]; then
+		err "rules exceed $MAX_BYTES bytes"
+	fi
+
+	if [ -f "$file" ]; then
+		rm -f -- "$file.bak"
+		cp -p -- "$file" "$file.bak"
+	fi
+
+	# maildrop requires the file to be owned by the user and not
+	# group/world writable.
+	chmod 600 "$tmp"
+	mv -f -- "$tmp" "$file"
+	trap - EXIT HUP INT TERM
+	;;
+*)
+	usage
+	;;
+esac

@@ -1,0 +1,15 @@
+<?php
+
+// Mailfilter plugin configuration.
+// Copy to config.inc.php and adjust as needed.
+
+// Path to sudo.
+$config['mailfilter_sudo'] = '/usr/bin/sudo';
+
+// Path to the helper installed from bin/mailfilter-rules. Must match the
+// path in the sudoers rule exactly.
+$config['mailfilter_helper'] = '/usr/local/bin/mailfilter-rules';
+
+// If Roundcube logins are e-mail addresses (alice@example.com) but the
+// system accounts are just "alice", set this to true to strip the domain.
+$config['mailfilter_strip_domain'] = false;

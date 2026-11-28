@@ -1,0 +1,12 @@
+# /etc/sudoers.d/roundcube-mailfilter
+#
+# Allows the web server user to read and write ~/.mailfilter as members of
+# the "mailfilter" group, via the fixed helper only.
+#
+# Replace www-data with the user PHP runs as (apache, nginx, a php-fpm pool
+# user, ...). Validate with:  visudo -cf /etc/sudoers.d/roundcube-mailfilter
+
+Cmnd_Alias MAILFILTER = /usr/local/bin/mailfilter-rules read, \
+                        /usr/local/bin/mailfilter-rules write
+Defaults!MAILFILTER !requiretty
+www-data ALL = (%mailfilter) NOPASSWD: MAILFILTER
