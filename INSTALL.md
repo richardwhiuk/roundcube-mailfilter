@@ -103,7 +103,6 @@ The rule:
 ```sudoers
 Cmnd_Alias MAILFILTER = /usr/local/bin/mailfilter-rules read, \
                         /usr/local/bin/mailfilter-rules write
-Defaults!MAILFILTER !requiretty
 www-data ALL = (%mailfilter) NOPASSWD: MAILFILTER
 ```
 
@@ -114,6 +113,51 @@ www-data ALL = (%mailfilter) NOPASSWD: MAILFILTER
   other arguments.
 - Check that `/etc/sudoers` contains `#includedir /etc/sudoers.d` (or
   `@includedir`). Most distributions include it by default.
+- `visudo -cf` must report the file as valid. Ubuntu 25.10 and later use
+  sudo-rs, which supports fewer settings than classic sudo; if a line in the
+  file is invalid, the plugin is refused with "I'm sorry www-data".
+- Only on old systems running classic sudo with `Defaults requiretty` in
+  `/etc/sudoers` (e.g. RHEL/CentOS 6): add
+  `Defaults!MAILFILTER !requiretty` to this file. Don't add it on sudo-rs,
+  which rejects it.
+
+## 5a. Check the web server's systemd sandbox
+
+The helper runs inside the web server's systemd sandbox (`apache2.service`,
+or your php-fpm unit), whatever its sudoers rule allows. Hardened units can
+block it in two ways:
+
+- `InaccessiblePaths=` hides `/etc/sudoers` and `/etc/sudoers.d`. sudo then
+  sees no rules and refuses everything.
+- `ProtectHome=read-only` stops the helper writing `~/.mailfilter`.
+
+Check what your unit sets, including drop-ins:
+
+```sh
+systemctl cat apache2
+systemctl show apache2 -p InaccessiblePaths -p ProtectHome -p ProtectSystem -p NoNewPrivileges
+```
+
+If either applies, add a drop-in with `sudo systemctl edit apache2`.
+`InaccessiblePaths` is a list: the empty assignment clears it, and the next
+line adds back everything you still want hidden, minus the sudoers paths.
+
+```ini
+[Service]
+ProtectHome=no
+InaccessiblePaths=
+InaccessiblePaths=/etc/apt /etc/ssh
+```
+
+Then run `sudo systemctl restart apache2`.
+
+This lets the web server use sudo, but only for this plugin's sudoers rule.
+To see what the sandbox actually hides, look at the filesystem from inside
+it:
+
+```sh
+sudo nsenter -t "$(systemctl show -p MainPID --value apache2)" -m -- findmnt -R /etc
+```
 
 ## 6. Enable the plugin
 
@@ -151,9 +195,11 @@ output to Roundcube's error log (`logs/errors.log` or syslog).
 
 | Logged error | Cause |
 | --- | --- |
+| `sudo: I'm sorry www-data. I'm afraid I can't do that` | sudo-rs (Ubuntu's default sudo since 25.10) found no matching rule. If the step 7 test passes from a shell, the web server's sandbox is probably hiding the sudoers files (step 5a). Otherwise, check the same things as the row below. |
 | `sudo: a password is required` | The sudoers rule doesn't match: wrong web server user, user not in `mailfilter`, or a helper path that differs from `mailfilter_helper`. |
 | `sudo: unknown user` | The Roundcube login isn't a system account. Try `mailfilter_strip_domain`. |
 | `effective uid is not 0` / `no new privileges` | PHP is running with `NoNewPrivileges`, so sudo can't gain privileges. Look for `NoNewPrivileges=true` (or options that imply it) in the php-fpm/httpd systemd unit and remove it with a drop-in override. |
+| `mktemp: ... Read-only file system` on save (rules still load) | The web server's systemd unit has `ProtectHome=read-only` (or `ProtectSystem=strict`). The helper inherits that sandbox. See step 5a. Unix permissions still stop the web server user writing to home directories itself. |
 | `proc_open failed` | `proc_open` is disabled in PHP. |
 | Permission denied running sudo (RHEL/Fedora) | SELinux stops httpd/php-fpm from running sudo. Allow it with a local policy module, or run in permissive mode to confirm. |
 | `rules exceed 65536 bytes` | The file is over the size limit. See step 3. |

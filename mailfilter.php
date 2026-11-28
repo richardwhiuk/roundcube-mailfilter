@@ -169,12 +169,14 @@ class mailfilter extends rcube_plugin
 			return null;
 		}
 
+		// No "--" is needed before the helper: its path is absolute, and
+		// system_user() rejects a leading "-" in the username. Keep this
+		// argument list identical to the commands in the sudoers rule.
 		$rcmail = rcmail::get_instance();
 		$cmd = implode(' ', array_map('escapeshellarg', [
 			$rcmail->config->get('mailfilter_sudo', '/usr/bin/sudo'),
 			'-n',
 			'-u', $user,
-			'--',
 			$rcmail->config->get('mailfilter_helper', '/usr/local/bin/mailfilter-rules'),
 			$mode,
 		]));

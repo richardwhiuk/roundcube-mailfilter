@@ -8,5 +8,4 @@
 
 Cmnd_Alias MAILFILTER = /usr/local/bin/mailfilter-rules read, \
                         /usr/local/bin/mailfilter-rules write
-Defaults!MAILFILTER !requiretty
 www-data ALL = (%mailfilter) NOPASSWD: MAILFILTER
