@@ -454,12 +454,20 @@ function mail(env = {}) {
 	const listHandlers = {};
 	const requests = [];
 	const visited = [];
+	const inserted = [];
+	const commanded = [];
+	const tree = new Map([['INBOX', {}], ['Shopping', {}]]);
 	let selection = null;
 	let dialog = null;
 	const on = (map) => (name, fn) => { (map[name] = map[name] || []).push(fn); };
 	const fire = (name, args) => (handlers[name] || []).forEach((fn) => fn(args));
 	window.rcmail = {
-		env: { task: 'mail', action: '', mailbox: 'INBOX', mailfilter_rules_url: '/rules', ...env },
+		env: {
+			task: 'mail', action: '', mailbox: 'INBOX', mailfilter_rules_url: '/rules', delimiter: '.',
+			mailboxes: { INBOX: {}, Shopping: {}, 'Shopping.Shop': {}, Work: {} },
+			mailboxes_list: ['INBOX', 'Shopping', 'Shopping.Shop', 'Work'],
+			...env,
+		},
 		addEventListener: on(handlers),
 		register_command: (name, fn, enabled) => { commands[name] = { fn, enabled }; },
 		enable_command: (name, enabled) => { commands[name].enabled = enabled; },
@@ -473,6 +481,17 @@ function mail(env = {}) {
 		http_get: (action, params) => { requests.push({ action, params, method: 'GET' }); },
 		http_post: (action, params) => { requests.push({ action, params, method: 'POST' }); },
 		location_href: (url) => visited.push(url),
+		command: (...args) => { commanded.push(args.slice(0, 2)); return false; },
+		// Roundcube's folder list widget, as far as mail.js uses it.
+		treelist: {
+			insert: (node, parent, sort) => {
+				const li = window.document.createElement('li');
+				li.innerHTML = node.html;
+				tree.set(node.id, li);
+				inserted.push({ id: node.id, html: node.html, classes: node.classes, virtual: node.virtual, parent, sort });
+			},
+			get_item: (id) => tree.get(id) || null,
+		},
 		show_popup_dialog: (body, title, buttons, options) => {
 			window.document.body.appendChild(body);
 			const add = window.document.createElement('button');
@@ -498,7 +517,7 @@ function mail(env = {}) {
 	const settle = () => new Promise((r) => window.setTimeout(r, 25));
 	const cmd = () => commands['plugin.mailfilter.createrule'];
 	return {
-		window, cmd, requests, visited, fire, settle,
+		window, cmd, requests, visited, fire, settle, inserted, commanded, tree,
 		dialog: () => dialog,
 		select: (uid) => { selection = uid; (listHandlers.select || []).forEach((fn) => fn()); },
 	};
@@ -585,6 +604,39 @@ test('mail.js: a missing folder is created through the server first', async () =
 	m.fire('plugin.mailfilter_folders', { folders: [...FOLDERS, 'Brand New'] });
 	await m.settle();
 	assert.equal(m.requests[2].action, 'plugin.mailfilter.addrule');
+});
+
+test('mail.js: a created folder, and its parents, appear in the folder list', () => {
+	const m = mail();
+	m.fire('plugin.mailfilter_folders', {
+		folders: [...FOLDERS, 'Shopping.Cheese', 'Hobbies', 'Hobbies.Caf&AOk-'],
+		created: [
+			{ id: 'Hobbies', name: 'Hobbies', parent: null, virtual: true },
+			{ id: 'Hobbies.Caf&AOk-', name: 'Café', parent: 'Hobbies', virtual: false },
+		],
+	});
+	m.fire('plugin.mailfilter_folders', {
+		folders: [],
+		created: [
+			{ id: 'Shopping', name: 'Shopping', parent: null, virtual: false },
+			{ id: 'Shopping.Cheese', name: 'Cheese', parent: 'Shopping', virtual: false },
+		],
+	});
+	assert.deepEqual(plain(m.inserted), [
+		{ id: 'Hobbies', html: '<a>Hobbies</a>', classes: ['mailbox', 'virtual'], virtual: true, parent: null, sort: 'mailbox' },
+		{ id: 'Hobbies.Caf&AOk-', html: '<a href="./?_task=mail&amp;_mbox=Hobbies.Caf%26AOk-" rel="Hobbies.Caf&amp;AOk-">Café</a>',
+			classes: ['mailbox'], virtual: false, parent: 'Hobbies', sort: 'mailbox' },
+		{ id: 'Shopping.Cheese', html: '<a href="./?_task=mail&amp;_mbox=Shopping.Cheese" rel="Shopping.Cheese">Cheese</a>',
+			classes: ['mailbox'], virtual: false, parent: 'Shopping', sort: 'mailbox' },
+	], 'existing folders are left alone');
+	// Clicking the new folder lists it, as Roundcube's own links do.
+	const link = m.tree.get('Shopping.Cheese').querySelector('a');
+	assert.equal(link.onclick.call(link, {}), false);
+	assert.deepEqual(plain(m.commanded), [['list', 'Shopping.Cheese']]);
+	// And "Move to" menus offer them.
+	const env = m.window.rcmail.env;
+	assert.deepEqual(plain(env.mailboxes_list), ['INBOX', 'Shopping', 'Shopping.Shop', 'Shopping.Cheese', 'Work', 'Hobbies', 'Hobbies.Caf&AOk-']);
+	assert.deepEqual(plain(env.mailboxes['Hobbies.Caf&AOk-']), { id: 'Hobbies.Caf&AOk-', name: 'Café', virtual: false });
 });
 
 test('mail.js: a conflict reloads the rules', async () => {

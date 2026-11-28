@@ -64,8 +64,72 @@ rcmail.addEventListener('init', function () {
 	rcmail.addEventListener('plugin.mailfilter_save_error', answer('save', false));
 	rcmail.addEventListener('plugin.mailfilter_folders', function (args) {
 		window.MailfilterMessage.setFolders(args.folders);
+		if (args.created) {
+			addToFolderList(args.created);
+		}
 		answer('folder', true)(args);
 	});
+
+	// Shows created folders (and any parents not yet there) in the folder
+	// list, which Roundcube otherwise only draws when the page loads, and
+	// offers them in "Move to" menus. nodes: top first, as folder_path() in
+	// mailfilter.php gives them.
+	function addToFolderList(nodes) {
+		var tree = rcmail.treelist;
+		for (var i = 0; i < nodes.length; i++) {
+			var n = nodes[i];
+			if (tree && tree.insert && tree.get_item && !tree.get_item(n.id)) {
+				var a = document.createElement('a');
+				a.textContent = n.name;
+				if (!n.virtual) {
+					a.href = './?_task=mail&_mbox=' + encodeURIComponent(n.id);
+					a.rel = n.id;
+				}
+				var parent = n.parent && tree.get_item(n.parent) ? n.parent : null;
+				tree.insert({
+					id: n.id,
+					html: a.outerHTML,
+					classes: n.virtual ? ['mailbox', 'virtual'] : ['mailbox'],
+					virtual: !!n.virtual
+				}, parent, 'mailbox');
+				var li = tree.get_item(n.id);
+				var link = li && li.querySelector && li.querySelector('a');
+				if (link && !n.virtual) {
+					link.onclick = listFolder(n.id);
+				}
+			}
+			addToMailboxes(n);
+		}
+	}
+
+	function listFolder(id) {
+		return function (e) {
+			return rcmail.command('list', id, this, e);
+		};
+	}
+
+	// rcmail.env.mailboxes(_list): the folders "Move to" menus offer.
+	function addToMailboxes(n) {
+		var boxes = rcmail.env.mailboxes;
+		var list = rcmail.env.mailboxes_list;
+		if (!boxes || boxes[n.id]) {
+			return;
+		}
+		boxes[n.id] = { id: n.id, name: n.name, virtual: !!n.virtual };
+		if (list && list.push) {
+			// After the parent and everything already under it.
+			var at = list.length;
+			var p = n.parent ? list.indexOf(n.parent) : -1;
+			if (p >= 0) {
+				at = p + 1;
+				var under = n.parent + (rcmail.env.delimiter || '.');
+				while (at < list.length && list[at].indexOf(under) === 0) {
+					at++;
+				}
+			}
+			list.splice(at, 0, n.id);
+		}
+	}
 	rcmail.addEventListener('plugin.mailfilter_folder_error', answer('folder', false));
 
 	var open = null; // the dialog, while it is open

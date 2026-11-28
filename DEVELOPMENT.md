@@ -235,6 +235,10 @@ posts the whole new file with that hash (`plugin.mailfilter.addrule`).
   from a message when the visual editor can't read the file.
 - **Folders that don't exist are created** before the rule is saved, through
   the same `plugin.mailfilter.createfolder` action as the rules page.
+  Roundcube draws the mail view's folder list only when the page loads, so
+  `mail.js` adds the new folder (and any parents) to it with Roundcube's
+  tree widget (`rcmail.treelist.insert`), and to `env.mailboxes` for "Move
+  to" menus.
 
 ## Another maildrop version
 

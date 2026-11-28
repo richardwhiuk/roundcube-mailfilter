@@ -244,9 +244,37 @@ class mailfilter extends rcube_plugin
 			return $this->folder_error($this->gettext('foldercreatefailed'));
 		}
 
-		$rcmail->output->command('plugin.mailfilter_folders', ['folders' => $this->maildir_folders() ?: []]);
+		$rcmail->output->command('plugin.mailfilter_folders', [
+			'folders' => $this->maildir_folders() ?: [],
+			'created' => $this->folder_path($storage, $name, $prefix, $delimiter),
+		]);
 		$rcmail->output->show_message('mailfilter.foldercreated', 'confirmation');
 		$rcmail->output->send();
+	}
+
+	/**
+	 * A created folder and the folders above it, top first, for adding to
+	 * the mail view's folder list: [['id' => IMAP name, 'name' => shown
+	 * name, 'parent' => IMAP name or null, 'virtual' => true if it isn't a
+	 * real folder (a parent that only exists as part of the path)], ...].
+	 */
+	private function folder_path($storage, $name, $prefix, $delimiter)
+	{
+		$out = [];
+		// With a prefix like "INBOX.", top-level folders are under INBOX.
+		$parent = $prefix !== '' ? rtrim($prefix, $delimiter) : null;
+		$id = null;
+		foreach (explode('.', $name) as $part) {
+			$id = $id === null ? $prefix . $part : $id . $delimiter . $part;
+			$out[] = [
+				'id'      => $id,
+				'name'    => rcube_charset::convert($part, 'UTF7-IMAP'),
+				'parent'  => $parent,
+				'virtual' => !$storage->folder_exists($id),
+			];
+			$parent = $id;
+		}
+		return $out;
 	}
 
 	private function folder_error($message)
