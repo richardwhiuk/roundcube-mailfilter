@@ -503,3 +503,18 @@ html.dark-mode .mf-warning { background: #4a3a14; color: #ffd27a; }
 html.dark-mode .mf-alert-count { background: #4a2125; color: #ffa198; }
 html.dark-mode .mf-toolbar .mf-problems { color: #ffa198; }
 html.dark-mode .mf-toolbar .mf-problems.active { background: #4a2125; border-color: #6e2b31; }
+
+/* --- "Create rule" dialog (mail view) --------------------------------- */
+
+.mf-message-dialog { min-height: 8em; }
+.mf-dialog-row { margin-bottom: .8em; }
+.mf-dialog-label { display: block; margin-bottom: .25em; font-weight: 600; }
+.mf-dialog-row .form-control { width: 100%; box-sizing: border-box; }
+.mf-dialog-problem { margin-top: .25em; color: #cf222e; font-size: 90%; }
+.mf-dialog-note, .mf-dialog-hint { margin: .25em 0 0; color: #555; font-size: 92%; }
+.mf-dialog-notice { margin-top: .5em; padding: .4em .6em; border-radius: 4px; background: #fff8c5; color: #4d3800; }
+.mf-dialog-error { margin-top: .5em; padding: .4em .6em; border-radius: 4px; background: #fdecec; color: #a40e26; }
+.mf-dialog-loading { color: #555; }
+html.dark-mode .mf-dialog-note, html.dark-mode .mf-dialog-hint, html.dark-mode .mf-dialog-loading { color: #a8b4b8; }
+html.dark-mode .mf-dialog-notice { background: #3b3214; color: #f2d98a; }
+html.dark-mode .mf-dialog-error { background: #4a2125; color: #ffa198; }

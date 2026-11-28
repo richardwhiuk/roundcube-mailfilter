@@ -9,13 +9,14 @@
  *
  * @version 0.1.0
  * @author Richard Whitehouse <richard@whiuk.com>
- * @license GNU GPL v3+
+ * @license MIT
  */
 require_once __DIR__ . '/lib/MaildropSyntax.php';
+require_once __DIR__ . '/lib/MessageHeaders.php';
 
 class mailfilter extends rcube_plugin
 {
-	public $task = 'settings';
+	public $task = 'mail|settings';
 	public $version = '0.1.0';
 
 	/** Must not exceed MAX_BYTES in bin/mailfilter-rules. */
@@ -24,8 +25,14 @@ class mailfilter extends rcube_plugin
 	/** Helper exit code meaning maildrop rejected the new rules. */
 	const HELPER_REJECTED = 3;
 
+	/** The raw headers sent to the "Create rule" dialog are cut at this size. */
+	const MAX_HEADER_BYTES = 65536;
+
 	/** Rules to show instead of the file contents (after a failed save). */
 	private $rules_override = null;
+
+	/** With $rules_override: the hash of the file those edits started from. */
+	private $base_hash = '';
 
 	/** Problems found in rejected rules: [['line' => int, 'message' => string], ...] */
 	private $problems = [];
@@ -38,21 +45,64 @@ class mailfilter extends rcube_plugin
 		$this->load_config();
 		$this->add_texts('localization/');
 
-		$this->add_hook('settings_actions', [$this, 'settings_hook']);
+		$rcmail = rcmail::get_instance();
 
-		$this->register_action('plugin.mailfilter.rules', [$this, 'rules_action']);
-		$this->register_action('plugin.mailfilter.save', [$this, 'save_action']);
+		if ($rcmail->task === 'settings') {
+			$this->add_hook('settings_actions', [$this, 'settings_hook']);
+			$this->register_action('plugin.mailfilter.rules', [$this, 'rules_action']);
+			$this->register_action('plugin.mailfilter.save', [$this, 'save_action']);
+			$this->register_action('plugin.mailfilter.createfolder', [$this, 'createfolder_action']);
+
+			if (strpos((string) $rcmail->action, 'plugin.mailfilter') === 0) {
+				// editor.min.js is optional: without it the plain textarea is used.
+				if (is_file($this->home . '/editor.min.js')) {
+					$this->include_script('editor.min.js');
+				}
+				$this->include_script('client.js');
+				$this->include_stylesheet('mailfilter.css');
+			}
+			return;
+		}
+
+		// Mail: the "Create rule" button and its dialog (see mail.js).
+		$this->register_action('plugin.mailfilter.message', [$this, 'message_action']);
+		$this->register_action('plugin.mailfilter.addrule', [$this, 'addrule_action']);
 		$this->register_action('plugin.mailfilter.createfolder', [$this, 'createfolder_action']);
 
-		$rcmail = rcmail::get_instance();
-		if (strpos((string) $rcmail->action, 'plugin.mailfilter') === 0) {
-			// editor.min.js is optional: without it the plain textarea is used.
-			if (is_file($this->home . '/editor.min.js')) {
-				$this->include_script('editor.min.js');
-			}
-			$this->include_script('client.js');
-			$this->include_stylesheet('mailfilter.css');
+		if ($rcmail->output->type === 'html' && in_array((string) $rcmail->action, ['', 'index', 'show'], true)) {
+			$this->mail_ui();
 		}
+	}
+
+	/** Adds the "Create rule" toolbar button to the message list and view. */
+	private function mail_ui()
+	{
+		$rcmail = rcmail::get_instance();
+		// Without the dialog's script the button would do nothing.
+		if (!is_file($this->home . '/message.min.js')) {
+			return;
+		}
+
+		$this->add_button([
+			'type'       => 'link',
+			'command'    => 'plugin.mailfilter.createrule',
+			'label'      => 'mailfilter.createrule',
+			'title'      => 'mailfilter.createruletitle',
+			'class'      => 'button mailfilter disabled',
+			'classact'   => 'button mailfilter',
+			'innerclass' => 'inner',
+		], 'toolbar');
+
+		$this->include_script('message.min.js');
+		$this->include_script('mail.js');
+		$this->include_stylesheet('mailfilter.css');
+		$skin = $this->local_skin_path();
+		if (is_file($this->home . '/' . $skin . '/mail.css')) {
+			$this->include_stylesheet($skin . '/mail.css');
+		}
+		$rcmail->output->add_label('mailfilter.createrule', 'mailfilter.addrule', 'mailfilter.ruleadded',
+			'mailfilter.noresponse', 'cancel', 'close');
+		$rcmail->output->set_env('mailfilter_rules_url', $rcmail->url(['_task' => 'settings', '_action' => 'plugin.mailfilter.rules']));
 	}
 
 	public function settings_hook($data)
@@ -102,30 +152,40 @@ class mailfilter extends rcube_plugin
 		if (!is_array($list)) {
 			return null;
 		}
-		list($prefix, $delimiter) = $this->personal_namespace($storage);
-		$others = $this->other_namespaces($storage);
-
 		$out = [];
 		foreach ($list as $imap) {
-			if (strtoupper($imap) === 'INBOX') {
-				continue;
+			$name = $this->maildir_name($storage, $imap);
+			if ($name !== null && $name !== '') {
+				$out[] = $name;
 			}
-			// Shared and other users' folders aren't in this user's Maildir.
-			foreach ($others as $p) {
-				if ($p !== '' && strpos($imap, $p) === 0) {
-					continue 2;
-				}
-			}
-			if ($prefix !== '') {
-				if (strpos($imap, $prefix) !== 0) {
-					continue;
-				}
-				$imap = substr($imap, strlen($prefix));
-			}
-			$out[] = $delimiter === '.' ? $imap : str_replace($delimiter, '.', $imap);
 		}
 		sort($out);
 		return $out;
+	}
+
+	/**
+	 * An IMAP folder's name as .mailfilter names it: '' for the inbox, a
+	 * Maildir++ name for the user's own folders, or null for folders that
+	 * aren't in the user's Maildir (shared and other users' folders).
+	 */
+	private function maildir_name($storage, $imap)
+	{
+		if (strtoupper($imap) === 'INBOX') {
+			return '';
+		}
+		foreach ($this->other_namespaces($storage) as $p) {
+			if ($p !== '' && strpos($imap, $p) === 0) {
+				return null;
+			}
+		}
+		list($prefix, $delimiter) = $this->personal_namespace($storage);
+		if ($prefix !== '') {
+			if (strpos($imap, $prefix) !== 0) {
+				return null;
+			}
+			$imap = substr($imap, strlen($prefix));
+		}
+		return $delimiter === '.' ? $imap : str_replace($delimiter, '.', $imap);
 	}
 
 	/** [prefix, delimiter] of the personal IMAP namespace. */
@@ -205,15 +265,68 @@ class mailfilter extends rcube_plugin
 		}
 
 		$rules = (string) rcube_utils::get_input_value('_rules', rcube_utils::INPUT_POST, true);
-		$rules = str_replace(["\r\n", "\r"], "\n", $rules);
+		$hash = (string) rcube_utils::get_input_value('_hash', rcube_utils::INPUT_POST);
+		$result = $this->save_rules($rules, $hash);
+
+		if ($result['status'] !== 'ok') {
+			// Show the user's edits again, which aren't saved.
+			$this->rules_override = $result['rules'];
+			$this->base_hash = $hash;
+		}
+
+		switch ($result['status']) {
+		case 'ok':
+			$rcmail->output->show_message('successfullysaved', 'confirmation');
+			break;
+		case 'conflict':
+			// Saving again replaces the file as it is now.
+			$this->base_hash = $result['hash'];
+			$rcmail->output->show_message('mailfilter.changed', 'warning');
+			break;
+		case 'invalid':
+			$this->problems = $result['problems'];
+			$rcmail->output->show_message('mailfilter.invalidrules', 'error', $this->problems[0]);
+			break;
+		case 'rejected':
+			$this->problems = $result['problems'];
+			$rcmail->output->set_env('mailfilter_errors', $this->problems);
+			$rcmail->output->show_message('mailfilter.rejected', 'error', ['message' => $result['message']]);
+			break;
+		case 'invaliduser':
+			$this->rules_override = null;
+			$rcmail->output->show_message('mailfilter.invaliduser', 'error');
+			break;
+		default: // toolarge, failed
+			$rcmail->output->show_message('mailfilter.' . ($result['status'] === 'toolarge' ? 'toolarge' : 'savefailed'), 'error');
+		}
+
+		return $this->rules_action();
+	}
+
+	/**
+	 * Checks and saves new rules, unless the file has changed since the
+	 * editor read it (its hash is no longer $base_hash): then saving would
+	 * lose the other change, such as a rule added from a message while the
+	 * rules page was open.
+	 *
+	 * @return array ['status' => 'ok'|'conflict'|'toolarge'|'invalid'|'rejected'|'failed'|'invaliduser',
+	 *                'rules' => the rules as normalized, 'problems' => [...], 'message' => string,
+	 *                'hash' => hash of the file now (after saving, or on conflict)]
+	 */
+	private function save_rules($rules, $base_hash)
+	{
+		$rcmail = rcmail::get_instance();
+		$out = ['status' => 'failed', 'rules' => '', 'problems' => [], 'message' => '', 'hash' => ''];
+
+		$rules = str_replace(["\r\n", "\r"], "\n", (string) $rules);
 		if ($rules !== '' && substr($rules, -1) !== "\n") {
 			$rules .= "\n";
 		}
+		$out['rules'] = $rules;
 
 		if (strlen($rules) > self::MAX_BYTES) {
-			$this->rules_override = $rules;
-			$rcmail->output->show_message('mailfilter.toolarge', 'error');
-			return $this->rules_action();
+			$out['status'] = 'toolarge';
+			return $out;
 		}
 
 		// Check the syntax before going near the real file. The same checker
@@ -221,38 +334,189 @@ class mailfilter extends rcube_plugin
 		// the user saved despite the errors shown there.
 		$check = MaildropSyntax::check($rules, (bool) $rcmail->config->get('mailfilter_gdbm', true));
 		if (!$check['ok']) {
-			$this->rules_override = $rules;
 			foreach ($check['errors'] as $e) {
-				$this->problems[] = [
+				$out['problems'][] = [
 					'line'    => $e['line'],
 					'message' => $e['message'] . (!empty($e['hint']) ? ' ' . $e['hint'] : ''),
 				];
 			}
-			$first = $this->problems[0];
-			$rcmail->output->show_message('mailfilter.invalidrules', 'error', $first);
-			return $this->rules_action();
+			$out['status'] = 'invalid';
+			$out['message'] = $out['problems'][0]['message'];
+			return $out;
+		}
+
+		// Has the file changed since the editor read it?
+		$current = $this->run_helper('read');
+		if ($current === null) {
+			$out['status'] = 'invaliduser';
+			return $out;
+		}
+		if ($current['code'] !== 0) {
+			$this->log_failure('read', $current);
+			return $out;
+		}
+		$out['hash'] = hash('sha256', $current['stdout']);
+		if (!hash_equals($out['hash'], (string) $base_hash)) {
+			$out['status'] = 'conflict';
+			return $out;
 		}
 
 		$result = $this->run_helper('write', $rules);
 		if ($result === null) {
-			$rcmail->output->show_message('mailfilter.invaliduser', 'error');
+			$out['status'] = 'invaliduser';
 		} elseif ($result['code'] === self::HELPER_REJECTED) {
 			// maildrop itself rejected the file (see bin/mailfilter-rules).
-			$this->rules_override = $rules;
-			$this->problems = $this->parse_maildrop_errors($result['stderr']);
-			$rcmail->output->set_env('mailfilter_errors', $this->problems);
-			$rcmail->output->show_message('mailfilter.rejected', 'error', [
-				'message' => $this->problems ? $this->problems[0]['message'] : $result['stderr'],
-			]);
+			$out['status'] = 'rejected';
+			$out['problems'] = $this->parse_maildrop_errors($result['stderr']);
+			$out['message'] = $out['problems'] ? $out['problems'][0]['message'] : $result['stderr'];
 		} elseif ($result['code'] !== 0) {
 			$this->log_failure('write', $result);
-			$this->rules_override = $rules;
-			$rcmail->output->show_message('mailfilter.savefailed', 'error');
 		} else {
-			$rcmail->output->show_message('successfullysaved', 'confirmation');
+			$out['status'] = 'ok';
+			$out['hash'] = hash('sha256', $rules);
+		}
+		return $out;
+	}
+
+	/**
+	 * AJAX, for the "Create rule" dialog: the selected message's headers,
+	 * the user's rules and the hash to save them against, and their folders.
+	 */
+	public function message_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$fail = function ($label) use ($rcmail) {
+			$rcmail->output->command('plugin.mailfilter_message_error', ['message' => $this->gettext($label)]);
+			$rcmail->output->send();
+		};
+
+		$uids = rcmail::get_uids(null, null, $multi, rcube_utils::INPUT_GET);
+		$mbox = is_array($uids) && count($uids) === 1 ? (string) key($uids) : '';
+		$list = $mbox !== '' ? (array) current($uids) : [];
+		if (count($list) !== 1 || !preg_match('/^\d+$/', (string) $list[0])) {
+			return $fail('messagefailed');
+		}
+		$uid = (string) $list[0];
+
+		$storage = $rcmail->get_storage();
+		$storage->set_folder($mbox);
+		$raw = $storage->get_raw_headers($uid);
+		if (!is_string($raw) || trim($raw) === '') {
+			return $fail('messagefailed');
 		}
 
-		return $this->rules_action();
+		$result = $this->run_helper('read');
+		if ($result === null) {
+			return $fail('invaliduser');
+		}
+		if ($result['code'] !== 0) {
+			$this->log_failure('read', $result);
+			return $fail('readfailed');
+		}
+		$rules = $result['stdout'];
+		if (!mb_check_encoding($rules, 'UTF-8')) {
+			return $fail('notutf8');
+		}
+
+		$folders = $this->maildir_folders();
+		$rcmail->output->command('plugin.mailfilter_message', [
+			'headers' => $this->message_headers(substr($raw, 0, self::MAX_HEADER_BYTES)),
+			// The message's folder as .mailfilter names it ('' for the inbox,
+			// null if unknown or not in the user's Maildir).
+			'folder'  => $folders === null ? null : $this->maildir_name($storage, $mbox),
+			'folders' => $folders,
+			'rules'   => $rules,
+			'hash'    => hash('sha256', $rules),
+		]);
+		$rcmail->output->send();
+	}
+
+	/**
+	 * The headers the dialog offers rules for. Addresses are decoded (for
+	 * showing and for address rules); other values are raw, as maildrop
+	 * matches them, with any non-UTF-8 bytes dropped.
+	 */
+	private function message_headers($raw)
+	{
+		$fields = MessageHeaders::parse($raw);
+		$addresses = function ($name) use ($fields) {
+			$out = [];
+			$value = MessageHeaders::joined($fields, $name);
+			if ($value === '') {
+				return $out;
+			}
+			foreach ((array) rcube_mime::decode_address_list($value, null, true) as $a) {
+				$address = isset($a['mailto']) ? trim((string) $a['mailto']) : '';
+				if ($address === '' || strpos($address, '@') === false || isset($out[strtolower($address)])) {
+					continue;
+				}
+				$out[strtolower($address)] = [
+					'name'    => rcube_charset::clean(isset($a['name']) ? (string) $a['name'] : ''),
+					'address' => rcube_charset::clean($address),
+				];
+			}
+			return array_values($out);
+		};
+		$raw_value = function ($name) use ($fields) {
+			return rcube_charset::clean(MessageHeaders::first($fields, $name));
+		};
+
+		return [
+			'from'    => $addresses('from'),
+			'to'      => $addresses('to'),
+			'cc'      => $addresses('cc'),
+			'replyTo' => $addresses('reply-to'),
+			'sender'  => $addresses('sender'),
+			'listId'  => $raw_value('list-id'),
+			'subject' => $raw_value('subject'),
+			'subjectDecoded' => rcube_charset::clean(rcube_mime::decode_header(MessageHeaders::first($fields, 'subject'))),
+		];
+	}
+
+	/**
+	 * AJAX, for the "Create rule" dialog: saves the rules with the new rule
+	 * added (the browser adds it, as the visual editor would).
+	 */
+	public function addrule_action()
+	{
+		$rcmail = rcmail::get_instance();
+		if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+			$rcmail->output->command('plugin.mailfilter_save_error', ['message' => $rcmail->gettext('invalidrequest')]);
+			return $rcmail->output->send();
+		}
+
+		$rules = (string) rcube_utils::get_input_value('_rules', rcube_utils::INPUT_POST, true);
+		$hash = (string) rcube_utils::get_input_value('_hash', rcube_utils::INPUT_POST);
+		$result = $this->save_rules($rules, $hash);
+
+		switch ($result['status']) {
+		case 'ok':
+			$rcmail->output->command('plugin.mailfilter_saved', ['hash' => $result['hash']]);
+			$rcmail->output->show_message('mailfilter.ruleadded', 'confirmation');
+			break;
+		case 'conflict':
+			$rcmail->output->command('plugin.mailfilter_save_error', [
+				'conflict' => true,
+				'message'  => $this->gettext('changedsince'),
+			]);
+			break;
+		case 'invalid':
+			$rcmail->output->command('plugin.mailfilter_save_error', [
+				'message' => $this->gettext(['name' => 'invalidrules', 'vars' => $result['problems'][0]]),
+			]);
+			break;
+		case 'rejected':
+			$rcmail->output->command('plugin.mailfilter_save_error', [
+				'message' => $this->gettext(['name' => 'rejected', 'vars' => ['message' => $result['message']]]),
+			]);
+			break;
+		default:
+			$label = ['invaliduser' => 'invaliduser', 'toolarge' => 'toolarge'];
+			$rcmail->output->command('plugin.mailfilter_save_error', [
+				'message' => $this->gettext(isset($label[$result['status']]) ? $label[$result['status']] : 'savefailed'),
+			]);
+		}
+		$rcmail->output->send();
 	}
 
 	public function rule_form($attrib)
@@ -262,6 +526,7 @@ class mailfilter extends rcube_plugin
 		if ($this->rules_override !== null) {
 			// A save failed: show the user's edits, which aren't saved.
 			$rules = $this->rules_override;
+			$hash = $this->base_hash;
 			$rcmail->output->set_env('mailfilter_unsaved', true);
 		} else {
 			$result = $this->run_helper('read');
@@ -275,7 +540,11 @@ class mailfilter extends rcube_plugin
 				return html::p(['class' => 'boxerror'], rcube::Q($this->gettext('readfailed')));
 			}
 			$rules = $result['stdout'];
+			$hash = hash('sha256', $rules);
 		}
+
+		// Saving checks the file is still the one these rules came from.
+		$hidden = new html_hiddenfield(['name' => '_hash', 'value' => $hash]);
 
 		$textarea = new html_textarea([
 			'name'       => '_rules',
@@ -306,7 +575,7 @@ class mailfilter extends rcube_plugin
 			'name'   => 'mailfilter-form',
 			'method' => 'post',
 			'action' => './?_task=settings&_action=plugin.mailfilter.save',
-		], $textarea->show($rules) . $problems);
+		], $textarea->show($rules) . $hidden->show() . $problems);
 	}
 
 	/**

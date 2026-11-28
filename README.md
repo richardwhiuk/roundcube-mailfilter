@@ -31,12 +31,15 @@ them from the browser without logging in to the server.
   create a plain file in its place, and the mail wouldn't show up in IMAP.
   Rules that can never run, because an earlier unconditional delivery or
   `exit` at the same level always stops first, are flagged too.
+- **Create a rule from a message.** A toolbar button in the mail view opens
+  a dialog that adds a rule for mail like the selected message, without
+  leaving your inbox.
 - **Unsaved changes** are marked, with Save and Discard buttons and a warning
   before you leave the page.
 
 The visual editor supports the patterns most filter files use: matching
 headers by regex or address (`/^From:.*@example\.com/`, `hasaddr(...)`),
-delivering to `Maildir` folders, `exit`, and nested `if`/`else`. A file that
+delivering to `Maildir` folders, `exit`, and nested `if` blocks. A file that
 uses other maildrop features (variables, backticks, `xfilter`, piping to
 programs, and so on) opens in the code editor instead, which supports the
 whole language.

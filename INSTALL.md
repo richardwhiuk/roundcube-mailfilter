@@ -19,6 +19,10 @@ The rules page has two tabs:
 - **Code**: the file itself, with highlighting, and syntax errors marked as
   you type.
 
+In the mail view, a **Create rule** button opens a dialog that adds a rule
+for mail like the selected message: for example, "mail from this sender's
+domain goes to this folder".
+
 Changes are checked before they are saved. The server checks again on save,
 then has maildrop itself check the new file before it replaces the old one. A
 file maildrop would reject is never saved.

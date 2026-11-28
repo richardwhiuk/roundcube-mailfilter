@@ -8,6 +8,7 @@
 // on a real .mailfilter.
 
 require __DIR__ . '/../lib/MaildropSyntax.php';
+require __DIR__ . '/../lib/MessageHeaders.php';
 
 $corpus = json_decode(file_get_contents(__DIR__ . '/corpus.json'), true);
 $fail = 0;
@@ -58,6 +59,32 @@ foreach ($corpus as $c) {
 }
 
 echo ($fail ? "$fail of " : 'all ') . count($corpus) . " cases " . ($fail ? 'failed' : 'passed') . "\n";
+
+// lib/MessageHeaders.php: splitting raw headers as maildrop sees them.
+$headerCases = [
+	['folded lines are joined', "From: A\r\n <a@x.com>\r\nTo: b@y.com\r\n", ['from' => ['A <a@x.com>'], 'to' => ['b@y.com']]],
+	['names are lower-cased, repeats kept in order', "Received: one\nRECEIVED: two\n", ['received' => ['one', 'two']]],
+	['encoded words are left as they are', "Subject: =?UTF-8?B?Q2Fmw6k=?=\n", ['subject' => ['=?UTF-8?B?Q2Fmw6k=?=']]],
+	['the body is ignored', "From: a@x.com\n\nTo: not-a-header\n", ['from' => ['a@x.com']]],
+	['lines that are not fields are skipped', "From a@x.com Mon Jan 1\nX-Y : z \nnot a field\n", ['x-y' => ['z']]],
+	['empty values are kept', "Cc:\n", ['cc' => ['']]],
+];
+$headerFail = 0;
+foreach ($headerCases as list($name, $raw, $want)) {
+	$got = MessageHeaders::parse($raw);
+	if ($got !== $want) {
+		$headerFail++;
+		echo "not ok - headers: $name\n    expected " . json_encode($want) . "\n    got      " . json_encode($got) . "\n";
+	}
+}
+$fields = MessageHeaders::parse("To: a@x.com\nTo: b@y.com\n");
+if (MessageHeaders::joined($fields, 'to') !== 'a@x.com, b@y.com' || MessageHeaders::first($fields, 'to') !== 'a@x.com'
+	|| MessageHeaders::first($fields, 'cc') !== '' || MessageHeaders::joined($fields, 'cc') !== '') {
+	$headerFail++;
+	echo "not ok - headers: first() and joined()\n";
+}
+echo ($headerFail ? "$headerFail of " : 'all ') . (count($headerCases) + 1) . " header cases " . ($headerFail ? 'failed' : 'passed') . "\n";
+$fail += $headerFail;
 
 foreach (array_slice($argv, 1) as $file) {
 	$r = MaildropSyntax::check(file_get_contents($file));

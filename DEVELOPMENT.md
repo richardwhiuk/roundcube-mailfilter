@@ -8,7 +8,10 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | Path | What it is |
 | --- | --- |
 | `mailfilter.php` | The plugin. |
-| `client.js` | Page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); the "unsaved changes" warning on leaving; creating folders. |
+| `mail.js` | Mail-view script: the "Create rule" toolbar button, its dialog, and the dialog's requests to the server. |
+| `js/message/` | The "Create rule" dialog's content (`dialog.jsx`) and logic (`rule.js`), built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
+| `lib/MessageHeaders.php` | Splits a message's raw headers into fields, as maildrop sees them (used by the dialog). |
+| `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); the "unsaved changes" warning on leaving; creating folders. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
 | `lib/MaildropSyntax.php` | PHP port of the checker (used when saving). |
 | `js/editor.js` | The Visual/Code tabs, and the CodeMirror code editor (highlighting, live errors). |
@@ -18,8 +21,9 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `js/visual/folders.js` | The user's mail folders (from IMAP, via the page), for suggestions and missing-folder warnings. |
 | `js/visual/utf7.js` | Modified UTF-7, used for folder names in `.mailfilter`. |
 | `js/visual/view.jsx` | The visual view, its forms, and moving things (Preact; SortableJS for drag and drop). |
-| `editor.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
-| `mailfilter.css` | Editor colours (light, and Elastic's dark mode). |
+| `editor.min.js`, `message.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
+| `mailfilter.css` | Editor and dialog styles (light, and Elastic's dark mode). |
+| `skins/*/mail.css` | The "Create rule" button's icon in each skin. |
 | `bin/mailfilter-rules` | The sudo helper, which also runs maildrop's own check before saving. |
 | `tests/cases.mjs` | Test cases. |
 | `tests/corpus.json` | Test cases plus maildrop's verdict on each. **Generated**; see below. |
@@ -58,10 +62,10 @@ unterminated `${`), and regex checks.
 npm install
 npm run build                  # first: most tests load the built editor.min.js
 npm test                       # all the JS tests
-php tests/run-php-tests.php    # PHP checker (needs PHP 7.3+)
+php tests/run-php-tests.php    # PHP checker and header parser (needs PHP 7.3+)
 ```
 
-**Build before testing.** The editor tests run the built `editor.min.js` in
+**Build before testing.** The editor and dialog tests run the built `editor.min.js` and `message.min.js` in
 jsdom, so after changing anything in `js/` they test the old code until you
 run `npm run build`.
 
@@ -77,6 +81,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
+| `message.test.mjs` | The "Create rule" dialog: adding the rule to the text, the form, folder creation, a file changed elsewhere, and `mail.js` against a stand-in `rcmail`. |
 
 **What the tests can't check.** jsdom has no layout and can't perform drag
 gestures. So the tests either supply the measurements a browser would report
@@ -117,11 +122,13 @@ where they differ. Add such inputs to `tests/cases.mjs`.
 ## Building the editor
 
 ```sh
-npm run build                  # writes editor.min.js
+npm run build                  # writes editor.min.js and message.min.js
 ```
 
-Commit `editor.min.js` with any change to `js/`. The bundle is about 470 KB
-(about 150 KB gzipped), mostly CodeMirror's own code.
+Commit both bundles with any change to `js/`. `editor.min.js` is about
+470 KB (about 150 KB gzipped), mostly CodeMirror's own code.
+`message.min.js`, loaded on mail pages, is about 50 KB: it has no
+CodeMirror or SortableJS.
 
 Drag and drop uses SortableJS. SortableJS moves page elements itself, and
 Preact, which draws the page, doesn't expect that. So when a drag ends,
@@ -181,6 +188,30 @@ How it behaves, and why:
   the enclosing element that then overflows, and takes the overflow off. It
   only re-fits on window resize and page load, never in response to size
   changes around it, which would react to its own resizing.
+
+## The "Create rule" dialog
+
+The mail view's **Create rule** button (added to the `toolbar` container)
+opens a Roundcube dialog. One request (`plugin.mailfilter.message`) returns
+the message's headers, the user's rules, a SHA-256 hash of the rules, and the
+folder list. The browser adds the rule using the visual editor's model, then
+posts the whole new file with that hash (`plugin.mailfilter.addrule`).
+
+- **Saving checks the file hasn't changed.** Every save, from the dialog
+  or the rules page (a hidden `_hash` field), says which version of the file
+  it started from. If the file has changed since, the save is refused:
+  the dialog reloads the rules and asks you to press Add rule again, and the
+  rules page keeps your edits and says that saving again will replace the
+  other change. The helper itself isn't involved, so a save landing between
+  that check and the write could still be lost. That window is a fraction
+  of a second.
+- **Headers are passed as maildrop sees them.** Values stay encoded
+  (`=?UTF-8?…?=`), because maildrop matches the raw text. Addresses are also
+  decoded, for showing and for address rules.
+- **Folders that don't exist are created** before the rule is saved, through
+  the same `plugin.mailfilter.createfolder` action as the rules page.
+- A file the visual editor can't read can't have rules added this way; the
+  dialog links to the rules page instead.
 
 ## Another maildrop version
 

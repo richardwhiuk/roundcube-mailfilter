@@ -1,0 +1,16 @@
+/* The "Create rule" toolbar button: a 32px funnel icon, like Classic's
+   other image buttons. */
+#messagetoolbar a.button.mailfilter {
+	display: block;
+	float: left;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	margin-right: 10px;
+	overflow: hidden;
+	text-indent: -5000px;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23555' d='M3 4h18l-7 8.5V19l-4 2v-8.5z'/%3E%3C/svg%3E") center / 24px 24px no-repeat;
+}
+#messagetoolbar a.button.mailfilter.disabled {
+	opacity: .35;
+}

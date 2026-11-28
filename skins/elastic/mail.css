@@ -1,0 +1,6 @@
+/* The "Create rule" toolbar button: a filter (funnel) icon from Elastic's
+   icon font. */
+.toolbar a.button.mailfilter:before,
+#toolbar-list-menu a.mailfilter:before {
+	content: "\f0b0";
+}

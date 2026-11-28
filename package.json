@@ -2,7 +2,7 @@
   "name": "roundcube-mailfilter",
   "private": true,
   "description": "Build and test tooling for the Roundcube mailfilter plugin. Not needed to install the plugin: editor.min.js is committed.",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "node js/build.mjs",
