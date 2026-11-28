@@ -1,0 +1,22 @@
+// Builds editor.min.js (npm run build). The bundle includes CodeMirror and
+// related packages, all MIT-licensed; their licence goes at the top.
+import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
+
+const licence = readFileSync(new URL('./LICENSE-codemirror.txt', import.meta.url), 'utf8').trim();
+
+await build({
+	entryPoints: [new URL('./editor.js', import.meta.url).pathname],
+	outfile: new URL('../editor.min.js', import.meta.url).pathname,
+	bundle: true,
+	minify: true,
+	format: 'iife',
+	target: 'es2020',
+	legalComments: 'none',
+	banner: {
+		js: '/*! Roundcube mailfilter plugin editor. Built from js/ in the plugin source (GPL-3.0-or-later).\n'
+			+ ' * Includes CodeMirror 6, Lezer, style-mod, w3c-keyname, crelt and find-cluster-break\n'
+			+ ' * (https://codemirror.net), under the following licence:\n *\n'
+			+ licence.split('\n').map((l) => (' * ' + l).trimEnd()).join('\n') + '\n */',
+	},
+});

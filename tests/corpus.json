@@ -1,0 +1,1364 @@
+[
+	{
+		"name": "empty file",
+		"text": "",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "only newlines",
+		"text": "\n\n\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "only comments",
+		"text": "# one\n#two\n   # three",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "comment without trailing newline",
+		"text": "exit # bye",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "exit",
+		"text": "exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "exit without newline",
+		"text": "exit",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "exit with argument",
+		"text": "exit 1\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "semicolons",
+		"text": "exit;exit;;\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "CRLF line endings",
+		"text": "if (/^From: a/)\r\n{\r\n  to \"Maildir\"\r\n}\r\n",
+		"warn": "CRLF",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "CR only",
+		"text": "exit\rexit\r",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "tabs and vertical whitespace",
+		"text": "\tto\t\"x\"\u000b\f\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to quoted",
+		"text": "to \"Maildir/.Junk\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to unquoted",
+		"text": "to Maildir/.Junk\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to absolute path",
+		"text": "to /var/mail/user\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to forward",
+		"text": "to \"!someone@example.com\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to pipe",
+		"text": "to \"| /usr/bin/procmail\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to variable",
+		"text": "to $DEFAULT\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to braced variable",
+		"text": "to ${HOME}/Maildir\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to with nothing",
+		"text": "to\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "cc",
+		"text": "cc \"Maildir/.Copy\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "cc slash path",
+		"text": "cc /tmp/x\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to concatenation",
+		"text": "to \"Maildir/\" '.Junk'\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "to then brace",
+		"text": "to \"x\" {\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "if block",
+		"text": "if (/^From: a/)\n{\n  to \"x\"\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "if one statement",
+		"text": "if (/^From: a/)\n  to \"x\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "if no space",
+		"text": "if(/^From: a/)\n{\n  exit\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "if brace same line",
+		"text": "if (/a/) {\n  exit\n}\n",
+		"hint": "own line",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error after )"
+		]
+	},
+	{
+		"name": "if statement same line",
+		"text": "if (/a/) exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error after )"
+		]
+	},
+	{
+		"name": "if missing paren",
+		"text": "if /a/\n{\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error after if"
+		]
+	},
+	{
+		"name": "if missing close paren",
+		"text": "if (/a/\n{\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Missing )"
+		]
+	},
+	{
+		"name": "if extra close paren",
+		"text": "if (/a/))\n{\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error after )"
+		]
+	},
+	{
+		"name": "if empty body (blank line)",
+		"text": "if (/a/)\n\n{\n  exit\n}\n",
+		"warn": "empty body",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "if empty body (comment)",
+		"text": "if (/a/)\n# note\n{\n  exit\n}\n",
+		"warn": "empty body",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "if else",
+		"text": "if (/a/)\n{\n  exit\n}\nelse\n{\n  to \"x\"\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "if else one-liners",
+		"text": "if (/a/)\n  exit\nelse\n  to \"x\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "else after blank line",
+		"text": "if (/a/)\n{\n  exit\n}\n\nelse\n{\n}\n",
+		"hint": "straight after",
+		"ok": false,
+		"maildrop": [
+			"FILE(6): Syntax error."
+		]
+	},
+	{
+		"name": "else after comment",
+		"text": "if (/a/)\n{\n  exit\n}\n# hmm\nelse\n{\n}\n",
+		"hint": "straight after",
+		"ok": false,
+		"maildrop": [
+			"FILE(6): Syntax error."
+		]
+	},
+	{
+		"name": "} else { same line",
+		"text": "if (/a/)\n{\n  exit\n}\nelse {\n}\n",
+		"hint": "own line",
+		"ok": false,
+		"maildrop": [
+			"FILE(5): Syntax error after else"
+		]
+	},
+	{
+		"name": "} else on one line",
+		"text": "if (/a/)\n{\n  exit\n} else\n{\n}\n",
+		"hint": "line after",
+		"ok": false,
+		"maildrop": [
+			"FILE(4): Syntax error after }"
+		]
+	},
+	{
+		"name": "}; else",
+		"text": "if (/a/)\n{\n  exit\n}; else\n{\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "elsif",
+		"text": "if (/a/)\n{\n  exit\n}\nelsif (/b/)\n{\n  to \"b\"\n}\nelse\n{\n  to \"c\"\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "elsif chain",
+		"text": "if (/a/)\n  exit\nelsif (/b/)\n  exit\nelsif (/c/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "elsif brace same line",
+		"text": "if (/a/)\n  exit\nelsif (/b/) {\n}\n",
+		"hint": "own line",
+		"ok": false,
+		"maildrop": [
+			"FILE(3): Syntax error after )"
+		]
+	},
+	{
+		"name": "else if",
+		"text": "if (/a/)\n  exit\nelse if (/b/)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(3): Syntax error after else"
+		]
+	},
+	{
+		"name": "lone else",
+		"text": "else\n{\n}\n",
+		"hint": "straight after",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "lone elsif",
+		"text": "elsif (/a/)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "else empty body",
+		"text": "if (/a/)\n  exit\nelse\n\n  to \"x\"\n",
+		"warn": "empty body",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "nested if",
+		"text": "if (/a/)\n{\n  if (/b/)\n  {\n    exit\n  }\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "if at EOF",
+		"text": "if (/a/)",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "if body at EOF",
+		"text": "if (/a/)\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "bare block",
+		"text": "{\n  exit\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "block same line",
+		"text": "{ exit }\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "block on one line with semicolons",
+		"text": "{ exit; }\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "unclosed block",
+		"text": "{\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(3): Missing }"
+		]
+	},
+	{
+		"name": "stray close brace",
+		"text": "exit\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "close brace then text",
+		"text": "{\n}x\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error after }"
+		]
+	},
+	{
+		"name": "brace at EOF",
+		"text": "{\n}",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "while",
+		"text": "N=0\nwhile ($N < 3)\n{\n  N=$N + 1\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "while brace same line",
+		"text": "while (1) {\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error after else"
+		]
+	},
+	{
+		"name": "while missing paren",
+		"text": "while 1\n{\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error after while"
+		]
+	},
+	{
+		"name": "while empty body",
+		"text": "while (0)\n\n{\n}\n",
+		"warn": "empty body",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "foreach pattern",
+		"text": "foreach /^Received: .*/\n{\n  echo $MATCH\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "foreach strregexp",
+		"text": "foreach (getaddr $H =~ /.+/)\n{\n  echo $MATCH\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "foreach strregexp without parens",
+		"text": "foreach $H =~ /.+/\n{\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "foreach string",
+		"text": "foreach \"x\"\n{\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "foreach negated",
+		"text": "foreach !/x/\n{\n}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "foreach empty body",
+		"text": "foreach /x/\n\n{\n}\n",
+		"warn": "empty body",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "exception",
+		"text": "exception {\n  to \"x\"\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "exception brace next line",
+		"text": "exception\n{\n  to \"x\"\n}\n",
+		"hint": "same line",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "exception no block",
+		"text": "exception to \"x\"\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "dotlock",
+		"text": "dotlock \"lockfile\" {\n  to \"x\"\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "dotlock brace next line",
+		"text": "dotlock \"lockfile\"\n{\n}\n",
+		"hint": "same line",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "flock",
+		"text": "flock \"lockfile\" {\n  exit\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "echo",
+		"text": "echo \"hello $LOGNAME\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "xfilter",
+		"text": "xfilter \"reformail -A 'X-Seen: yes'\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "system",
+		"text": "system \"true\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "logfile and log",
+		"text": "logfile \"$HOME/.maildrop.log\"\nlog \"delivered\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "include",
+		"text": "include \"$HOME/.mailfilter.common\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "import",
+		"text": "import SENDER\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "unset",
+		"text": "unset FOO\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "statement keywords without argument",
+		"text": "echo\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "assignment",
+		"text": "FOO=bar\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "assignment spaced",
+		"text": "FOO = \"bar baz\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "assignment of pattern",
+		"text": "SCORE=/^Subject: .*free/:h\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "assignment of slash path",
+		"text": "MAILDIR=/home/u/Maildir\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "assignment to quoted",
+		"text": "\"FOO\"=1\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "assignment to single-quoted",
+		"text": "'FOO'=1\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error before ="
+		]
+	},
+	{
+		"name": "assignment to concat",
+		"text": "FOO BAR=1\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error before ="
+		]
+	},
+	{
+		"name": "chained assignment",
+		"text": "A=B=C\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error before ="
+		]
+	},
+	{
+		"name": "assignment from backticks",
+		"text": "NOW=`date +%s`\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "assignment with expression",
+		"text": "N=(1 + 2) * 3\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "assignment no value",
+		"text": "FOO=\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "assignment to keyword",
+		"text": "to=1\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "assignment in condition",
+		"text": "if (FOO = 1)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "logical operators",
+		"text": "if (/a/ && /b/ || !/c/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "comparisons",
+		"text": "if ($A < 1 && $A <= 2 && $A > 0 && $A >= 0 && $A == 1 && $A != 2)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "string comparisons",
+		"text": "if ($A lt \"b\" && $A le \"b\" && $A gt \"a\" && $A ge \"a\" && $A eq \"a\" && $A ne \"b\")\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "chained comparison",
+		"text": "if (1 < 2 < 3)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing )"
+		]
+	},
+	{
+		"name": "arithmetic",
+		"text": "X=1 + 2 - 3 * 4 / 5\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "division needs space",
+		"text": "X=4 /2\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "division at end of line",
+		"text": "X=4 /\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "bitwise",
+		"text": "X=1 | 2 & 3\nY=~1\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error after =~"
+		]
+	},
+	{
+		"name": "unary minus word",
+		"text": "X=1 - 2\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "negative number word",
+		"text": "X=-2\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "minus then number",
+		"text": "X=1 -2\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "strregexp",
+		"text": "if ($SENDER =~ /@example\\.com$/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "strregexp with string",
+		"text": "if ($SENDER =~ \"x\")\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error after =~"
+		]
+	},
+	{
+		"name": "strregexp chain",
+		"text": "if ($A =~ /a/ =~ /b/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "parentheses",
+		"text": "if ((/a/ || /b/) && (/c/))\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "unbalanced parentheses",
+		"text": "if ((/a/)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Missing )"
+		]
+	},
+	{
+		"name": "empty parentheses",
+		"text": "if ()\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "pattern followed by string",
+		"text": "if (/a/ \"b\")\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing )"
+		]
+	},
+	{
+		"name": "string followed by pattern",
+		"text": "if (\"b\" /a/)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing )"
+		]
+	},
+	{
+		"name": "multiply by pattern",
+		"text": "X=2 * /a/\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "multiply strregexp",
+		"text": "X=2 * $A =~ /a/\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "trailing operator",
+		"text": "if (/a/ &&)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "double operator",
+		"text": "X=1 + + 2\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "hasaddr",
+		"text": "if (hasaddr(\"a@example.com\"))\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "hasaddr spaced",
+		"text": "if ( hasaddr(\"a@example.com\") )\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "hasaddr without parens",
+		"text": "if (hasaddr \"a@example.com\")\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "negated hasaddr",
+		"text": "if ( ! hasaddr(\"a@example.com\") )\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "getaddr escape tolower toupper",
+		"text": "X=tolower(getaddr($H))\nY=toupper escape $X\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "length",
+		"text": "if (length $SUBJECT > 10)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "substr 2 args",
+		"text": "X=substr($A, 1)\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "substr 3 args",
+		"text": "X=substr($A, 1, 2)\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "substr 4 args",
+		"text": "X=substr($A, 1, 2, 3)\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing )"
+		]
+	},
+	{
+		"name": "substr 1 arg",
+		"text": "X=substr($A)\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing ,"
+		]
+	},
+	{
+		"name": "substr no parens",
+		"text": "X=substr $A\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing ("
+		]
+	},
+	{
+		"name": "lookup",
+		"text": "if (lookup($SENDER, \"blocklist\"))\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "lookup 3 args",
+		"text": "if (lookup($SENDER, \"blocklist\", \"D\"))\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "lookup 1 arg",
+		"text": "if (lookup($SENDER))\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing ,"
+		]
+	},
+	{
+		"name": "time",
+		"text": "NOW=time\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "gdbm",
+		"text": "X=gdbmopen(\"db\", \"R\")\nY=gdbmfetch(\"k\")\nZ=gdbmfetch(\"k\", \"D\", \"def\")\nW=gdbmstore(\"k\", \"v\")\nV=gdbmclose\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "gdbmopen no parens",
+		"text": "X=gdbmopen \"db\"\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing (."
+		]
+	},
+	{
+		"name": "gdbmstore one arg",
+		"text": "X=gdbmstore(\"k\")\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing ,."
+		]
+	},
+	{
+		"name": "gdbmfetch four args",
+		"text": "X=gdbmfetch(\"a\", \"b\", \"c\", \"d\")\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing )"
+		]
+	},
+	{
+		"name": "function as word",
+		"text": "X=hasaddr\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "escaped quote",
+		"text": "echo \"say \\\"hi\\\"\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "escaped backslash",
+		"text": "echo \"a\\\\b\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "other escape kept",
+		"text": "echo \"a\\nb\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "single quotes",
+		"text": "echo 'it''s'\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "backticks",
+		"text": "X=`echo hi`\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "unterminated double quote",
+		"text": "echo \"abc\nexit\n",
+		"ok": false,
+		"maildrop": [
+			"maildrop: Missing ', \", or `.",
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "unterminated single quote",
+		"text": "echo 'abc\n",
+		"ok": false,
+		"maildrop": [
+			"maildrop: Missing ', \", or `.",
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "unterminated backtick",
+		"text": "X=`date\n",
+		"ok": false,
+		"maildrop": [
+			"maildrop: Missing ', \", or `.",
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "unterminated at EOF",
+		"text": "echo \"abc",
+		"ok": false,
+		"maildrop": [
+			"maildrop: Missing ', \", or `.",
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "string continuation",
+		"text": "echo \"abc\\\n    def\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "string continuation with comment",
+		"text": "echo \"abc\\  # note\n    def\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "string backslash space text",
+		"text": "echo \"abc\\  def\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "string continuation at EOF",
+		"text": "echo \"abc\\\n",
+		"ok": false,
+		"maildrop": [
+			"maildrop: Missing ', \", or `.",
+			"FILE(2): Syntax error."
+		]
+	},
+	{
+		"name": "string backslash at EOF",
+		"text": "echo \"abc\\",
+		"ok": false,
+		"maildrop": [
+			"maildrop: Missing ', \", or `.",
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "non-ASCII in string",
+		"text": "to \"Maildir/.Café\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "non-ASCII unquoted",
+		"text": "to Maildir/.Café\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "unquoted with braces",
+		"text": "echo ${HOME}x{y}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "unquoted starting with brace",
+		"text": "echo {x}\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "unquoted with colon and at",
+		"text": "echo user@host:1\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "hash inside word",
+		"text": "echo abc#def\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "hash inside string",
+		"text": "echo \"abc#def\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern flags",
+		"text": "if (/^Subject: x/:h || /x/:b || /x/:D || /x/:hbD || /x/:H || /x/:w)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern weights",
+		"text": "X=/x/:1,0.5 + /y/:b,2\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "pattern unknown flag",
+		"text": "if (/x/:q)\n  exit\n",
+		"warn": "Unknown pattern flag",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern escaped slash",
+		"text": "if (/^Subject:.*\\/dev\\/md/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern with spaces",
+		"text": "if (/^From: John Smith/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern starting with space",
+		"text": "if (/ x/)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "unterminated pattern",
+		"text": "if (/abc)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "pattern ending in backslash",
+		"text": "if (/abc\\\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "pattern at EOF",
+		"text": "if (/abc",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "pattern with variable",
+		"text": "if (/^From: $SENDER/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern with dollar anchor",
+		"text": "if (/example\\.com$/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern then colon space",
+		"text": "if (/x/: h)\n  exit\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Missing )"
+		]
+	},
+	{
+		"name": "bare pattern statement",
+		"text": "/^From: x/\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern with hash",
+		"text": "if (/#tag/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "pattern with quote",
+		"text": "if (/\"quoted\"/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: unbalanced paren",
+		"text": "if (/(abc/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: unmatched close paren",
+		"text": "if (/abc)/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: unterminated class",
+		"text": "if (/[abc/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: nothing to repeat",
+		"text": "if (/*abc/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: alternation then repeat",
+		"text": "if (/a|+b/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: range out of order",
+		"text": "if (/[z-a]/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: quantifier order",
+		"text": "if (/a{3,1}/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "invalid regex: unsupported escape",
+		"text": "if (/\\U/)\n  exit\n",
+		"regexError": true,
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "valid regex: PCRE features",
+		"text": "if (/(?i)foo(?=bar)(?<n>x)\\d+?[[:alpha:]\\]-]a{2,}+(?#c)\\Q(*\\E/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "valid regex: class with bracket",
+		"text": "if (/[]a]/ || /[^]a]/ || /[a-]/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "continuation",
+		"text": "if (/a/ || \\\n    /b/)\n  exit\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "continuation discards rest of line",
+		"text": "to \\ ignored text\n\"x\"\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "backslash not followed by space",
+		"text": "to \\x\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "backslash at EOF",
+		"text": "exit \\",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "question mark",
+		"text": "X = 1 ? 2\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "percent",
+		"text": "X=%\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "caret",
+		"text": "X=^\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "square bracket",
+		"text": "X=[1]\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "non-ASCII outside string",
+		"text": "X=é\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "dangling comma",
+		"text": "X=1,\n",
+		"ok": false,
+		"maildrop": [
+			"FILE(1): Syntax error."
+		]
+	},
+	{
+		"name": "typical filter",
+		"text": "# Spam\nif (/^X-Spam-Flag: YES/:h)\n{\n  to \"Maildir/.Junk\"\n}\n\n# Lists\nif (/^List-Id: .*<(.*)\\.lists\\.example\\.org>/)\n{\n  to \"Maildir/.Lists.$MATCH1\"\n}\nelsif ( hasaddr(\"boss@example.com\") )\n{\n  cc \"!assistant@example.com\"\n  to \"Maildir/.Boss\"\n}\n\nif ( ! /^From:.*@example\\.com/ )\n{\n  if (/^Subject:.*Cron/)\n  {\n    to \"Maildir/.Cron\"\n  }\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "man page example: mailing lists",
+		"text": "FROM=\"$1\"\nif (/^Delivered-To: (.*)/)\n{\n  ADDR=tolower($MATCH1)\n  foreach (getaddr $ADDR =~ /.+/)\n  {\n    if (lookup($MATCH, \"$HOME/lists.dat\"))\n    {\n      to \"Maildir/.lists\"\n    }\n  }\n}\n",
+		"ok": true,
+		"maildrop": []
+	},
+	{
+		"name": "man page example: dotlock and xfilter",
+		"text": "dotlock \"$HOME/.lock\" {\n  xfilter \"reformail -D 8000 $HOME/.duplicate.cache\"\n}\nexception {\n  to \"$HOME/Maildir/.Exceptions\"\n}\n",
+		"ok": true,
+		"maildrop": []
+	}
+]

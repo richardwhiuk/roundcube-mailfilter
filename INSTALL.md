@@ -9,6 +9,11 @@ anyone else. Instead, the plugin runs a small helper (`mailfilter-rules`)
 through `sudo` as the mail user. The helper can only read or replace that
 user's own `~/.mailfilter`.
 
+Changes are checked before they are saved. The editor highlights the rules
+and marks syntax errors as you type. The server checks again on save, then
+has maildrop itself check the new file before it replaces the old one. A file
+maildrop would reject is never saved.
+
 ## Requirements
 
 - **Roundcube 1.4 or later.** Templates are included for the Elastic, Larry
@@ -26,8 +31,14 @@ user's own `~/.mailfilter`.
 - **The Roundcube login equals the system username**, or equals it once
   `@domain` is removed (see `mailfilter_strip_domain` below). Usernames may
   only contain `A-Z a-z 0-9 . _ -`.
-- The helper uses `/bin/sh`, `getent`, `head -c`, `mktemp`, `cp`, `mv` and
-  `chmod`. These are present on any normal Linux system.
+- The helper uses `/bin/sh`, `getent`, `head -c`, `mktemp`, `cp`, `mv`,
+  `chmod` and `awk`. These are present on any normal Linux system.
+- **maildrop at `/usr/bin/maildrop`** for the final check before saving.
+  If maildrop is installed elsewhere, change `MAILDROP` at the top of the
+  helper. If it isn't found, that check is skipped and only the plugin's
+  own syntax check applies.
+- **Node.js is not needed.** The editor is shipped pre-built as
+  `editor.min.js`. See [DEVELOPMENT.md](DEVELOPMENT.md) to rebuild it.
 
 ## 1. Install the plugin files
 
@@ -50,6 +61,7 @@ cp config.inc.php.dist config.inc.php
 | `mailfilter_sudo` | `/usr/bin/sudo` | Path to sudo. |
 | `mailfilter_helper` | `/usr/local/bin/mailfilter-rules` | Path to the helper. Must match the sudoers rule exactly. |
 | `mailfilter_strip_domain` | `false` | Set to `true` if users log in as `alice@example.com` but the system account is `alice`. |
+| `mailfilter_gdbm` | `true` | Set to `false` if `maildrop -v` doesn't say "GDBM/DB extensions enabled". The syntax check then rejects `gdbmopen()` and the other GDBM functions, as maildrop does. |
 
 You can skip this step if the defaults suit you.
 
@@ -67,6 +79,13 @@ user.
 
 The helper limits rule files to 64 KB (`MAX_BYTES`). The plugin enforces the
 same limit as `mailfilter::MAX_BYTES`. If you change one, change the other.
+
+Before replacing `~/.mailfilter`, the helper runs maildrop on the new rules
+with `exit;` added to the start of line 1. maildrop parses the whole file
+before running any of it, so a syntax error is reported but nothing runs and
+no mail is delivered. Given a file name, maildrop doesn't read
+`/etc/maildroprc`. If maildrop rejects the file, the helper exits with code 3,
+the old file is kept, and the user sees maildrop's message.
 
 ## 4. Create the `mailfilter` group
 
@@ -203,6 +222,7 @@ output to Roundcube's error log (`logs/errors.log` or syslog).
 | `proc_open failed` | `proc_open` is disabled in PHP. |
 | Permission denied running sudo (RHEL/Fedora) | SELinux stops httpd/php-fpm from running sudo. Allow it with a local policy module, or run in permissive mode to confirm. |
 | `rules exceed 65536 bytes` | The file is over the size limit. See step 3. |
+| "Not saved: maildrop rejected the rules" although the editor showed no errors | maildrop disagrees with the plugin's syntax check. That shouldn't happen for maildrop 3.2.1; please report it with the rules that triggered it. For other maildrop versions, see [DEVELOPMENT.md](DEVELOPMENT.md). |
 
 If the rules page shows "Could not read your mail filter rules", the editor
 is disabled on purpose. Saving would otherwise overwrite the real file with

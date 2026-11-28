@@ -1,1 +1,4 @@
 /config.inc.php
+/scratch
+/tests/oracle/harness
+/node_modules

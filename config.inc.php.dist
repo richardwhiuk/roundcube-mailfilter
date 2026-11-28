@@ -13,3 +13,8 @@ $config['mailfilter_helper'] = '/usr/local/bin/mailfilter-rules';
 // If Roundcube logins are e-mail addresses (alice@example.com) but the
 // system accounts are just "alice", set this to true to strip the domain.
 $config['mailfilter_strip_domain'] = false;
+
+// Whether your maildrop was built with GDBM/DB support (`maildrop -v` says
+// "GDBM/DB extensions enabled"). Without it, maildrop rejects filters that
+// use gdbmopen() etc., and so does the syntax check.
+$config['mailfilter_gdbm'] = true;

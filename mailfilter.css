@@ -1,0 +1,83 @@
+/* Mail filter rules editor (editor.min.js). */
+
+.mailfilter-editor {
+	height: 65vh;
+	min-height: 20em;
+	border: 1px solid #ccc;
+	border-radius: 4px;
+	font-size: 13px;
+	background: #fff;
+	color: #222;
+	text-align: left;
+}
+
+.mailfilter-editor.cm-focused {
+	outline: 2px solid #37beff;
+	outline-offset: -1px;
+}
+
+.mailfilter-editor .cm-scroller {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+	line-height: 1.5;
+}
+
+.mailfilter-editor .cm-gutters {
+	background: #f6f7f8;
+	border-right: 1px solid #e3e5e8;
+	color: #8a9099;
+}
+
+.mailfilter-editor .cm-activeLine { background: #f3f8fc; }
+.mailfilter-editor .cm-activeLineGutter { background: #e8f1f8; }
+
+/* Token colours */
+.mailfilter-editor .mf-keyword { color: #8b2fc9; font-weight: 600; }
+.mailfilter-editor .mf-function { color: #005cc5; }
+.mailfilter-editor .mf-operator { color: #b35900; }
+.mailfilter-editor .mf-bracket { color: #555; }
+.mailfilter-editor .mf-string { color: #116329; }
+.mailfilter-editor .mf-word { color: #24292f; }
+.mailfilter-editor .mf-command { color: #953800; }
+.mailfilter-editor .mf-regexp { color: #a3156d; }
+.mailfilter-editor .mf-variable { color: #0550ae; font-weight: 600; }
+.mailfilter-editor .mf-comment { color: #6e7781; font-style: italic; }
+.mailfilter-editor .mf-continuation { color: #6e7781; }
+.mailfilter-editor .mf-invalid { color: #cf222e; text-decoration: underline wavy #cf222e; }
+
+/* Elastic dark mode */
+html.dark-mode .mailfilter-editor {
+	background: #1f262b;
+	color: #c5d1d3;
+	border-color: #3c474e;
+}
+html.dark-mode .mailfilter-editor .cm-gutters {
+	background: #21292c;
+	border-right-color: #3c474e;
+	color: #7d8b91;
+}
+html.dark-mode .mailfilter-editor .cm-activeLine { background: #263038; }
+html.dark-mode .mailfilter-editor .cm-activeLineGutter { background: #2b363e; }
+html.dark-mode .mailfilter-editor .cm-cursor { border-left-color: #c5d1d3; }
+html.dark-mode .mailfilter-editor .cm-selectionBackground,
+html.dark-mode .mailfilter-editor.cm-focused .cm-selectionBackground { background: #35505f; }
+html.dark-mode .mailfilter-editor .cm-tooltip { background: #2b363e; color: #c5d1d3; border-color: #3c474e; }
+html.dark-mode .mailfilter-editor .mf-keyword { color: #d2a8ff; }
+html.dark-mode .mailfilter-editor .mf-function { color: #79c0ff; }
+html.dark-mode .mailfilter-editor .mf-operator { color: #ffa657; }
+html.dark-mode .mailfilter-editor .mf-bracket { color: #a8b4b8; }
+html.dark-mode .mailfilter-editor .mf-string { color: #7ee787; }
+html.dark-mode .mailfilter-editor .mf-word { color: #c5d1d3; }
+html.dark-mode .mailfilter-editor .mf-command { color: #ffa198; }
+html.dark-mode .mailfilter-editor .mf-regexp { color: #f2a2d4; }
+html.dark-mode .mailfilter-editor .mf-variable { color: #a5d6ff; }
+html.dark-mode .mailfilter-editor .mf-comment,
+html.dark-mode .mailfilter-editor .mf-continuation { color: #8b949e; }
+html.dark-mode .mailfilter-editor .mf-invalid { color: #ff7b72; text-decoration-color: #ff7b72; }
+
+/* Server-side validation messages under the editor */
+#mailfilter-problems {
+	margin: .5em 0 0;
+	padding-left: 1.5em;
+	color: #cf222e;
+}
+html.dark-mode #mailfilter-problems { color: #ff7b72; }

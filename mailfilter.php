@@ -11,6 +11,8 @@
  * @author Richard Whitehouse <richard@whiuk.com>
  * @license GNU GPL v3+
  */
+require_once __DIR__ . '/lib/MaildropSyntax.php';
+
 class mailfilter extends rcube_plugin
 {
 	public $task = 'settings';
@@ -19,8 +21,14 @@ class mailfilter extends rcube_plugin
 	/** Must not exceed MAX_BYTES in bin/mailfilter-rules. */
 	const MAX_BYTES = 65536;
 
+	/** Helper exit code meaning maildrop rejected the new rules. */
+	const HELPER_REJECTED = 3;
+
 	/** Rules to show instead of the file contents (after a failed save). */
 	private $rules_override = null;
+
+	/** Problems found in rejected rules: [['line' => int, 'message' => string], ...] */
+	private $problems = [];
 
 	/**
 	 * Plugin initialization
@@ -37,7 +45,12 @@ class mailfilter extends rcube_plugin
 
 		$rcmail = rcmail::get_instance();
 		if (strpos((string) $rcmail->action, 'plugin.mailfilter') === 0) {
+			// editor.min.js is optional: without it the plain textarea is used.
+			if (is_file($this->home . '/editor.min.js')) {
+				$this->include_script('editor.min.js');
+			}
 			$this->include_script('client.js');
+			$this->include_stylesheet('mailfilter.css');
 		}
 	}
 
@@ -57,6 +70,7 @@ class mailfilter extends rcube_plugin
 	{
 		$rcmail = rcmail::get_instance();
 		$rcmail->output->set_pagetitle($this->gettext('rules'));
+		$rcmail->output->add_label('mailfilter.fixerrors');
 		$rcmail->output->add_handlers(['ruleform' => [$this, 'rule_form']]);
 		$rcmail->output->send('mailfilter.rules');
 	}
@@ -82,9 +96,34 @@ class mailfilter extends rcube_plugin
 			return $this->rules_action();
 		}
 
+		// Check the syntax before going near the real file. The same checker
+		// runs in the browser, so this only fires without JavaScript or if
+		// the user saved despite the errors shown there.
+		$check = MaildropSyntax::check($rules, (bool) $rcmail->config->get('mailfilter_gdbm', true));
+		if (!$check['ok']) {
+			$this->rules_override = $rules;
+			foreach ($check['errors'] as $e) {
+				$this->problems[] = [
+					'line'    => $e['line'],
+					'message' => $e['message'] . (!empty($e['hint']) ? ' ' . $e['hint'] : ''),
+				];
+			}
+			$first = $this->problems[0];
+			$rcmail->output->show_message('mailfilter.invalidrules', 'error', $first);
+			return $this->rules_action();
+		}
+
 		$result = $this->run_helper('write', $rules);
 		if ($result === null) {
 			$rcmail->output->show_message('mailfilter.invaliduser', 'error');
+		} elseif ($result['code'] === self::HELPER_REJECTED) {
+			// maildrop itself rejected the file (see bin/mailfilter-rules).
+			$this->rules_override = $rules;
+			$this->problems = $this->parse_maildrop_errors($result['stderr']);
+			$rcmail->output->set_env('mailfilter_errors', $this->problems);
+			$rcmail->output->show_message('mailfilter.rejected', 'error', [
+				'message' => $this->problems ? $this->problems[0]['message'] : $result['stderr'],
+			]);
 		} elseif ($result['code'] !== 0) {
 			$this->log_failure('write', $result);
 			$this->rules_override = $rules;
@@ -127,13 +166,50 @@ class mailfilter extends rcube_plugin
 		]);
 
 		$rcmail->output->add_gui_object('mailfilterform', 'mailfilter-form');
+		$rcmail->output->add_gui_object('mailfilterrules', 'mailfilter-rules');
+
+		$problems = '';
+		if ($this->problems) {
+			$items = '';
+			foreach ($this->problems as $p) {
+				$items .= html::tag('li', null, rcube::Q(
+					$p['line'] ? $this->gettext(['name' => 'problemline', 'vars' => $p]) : $p['message']
+				));
+			}
+			$problems = html::tag('ul', ['id' => 'mailfilter-problems', 'role' => 'alert'], $items);
+		}
 
 		return $rcmail->output->form_tag([
 			'id'     => 'mailfilter-form',
 			'name'   => 'mailfilter-form',
 			'method' => 'post',
 			'action' => './?_task=settings&_action=plugin.mailfilter.save',
-		], $textarea->show($rules));
+		], $textarea->show($rules) . $problems);
+	}
+
+	/**
+	 * Turns maildrop's error output, as relayed by the helper, into problems.
+	 * Lines look like ".mailfilter(12): Syntax error."; other lines (such as
+	 * "maildrop: Missing ', \", or `.") are kept without a line number.
+	 */
+	private function parse_maildrop_errors($stderr)
+	{
+		$problems = [];
+		foreach (preg_split('/\R/', trim($stderr)) as $line) {
+			if ($line === '') {
+				continue;
+			}
+			if (preg_match('/^\.mailfilter\((\d+)\): (.*)$/', $line, $m)) {
+				$problems[] = ['line' => (int) $m[1], 'message' => $m[2]];
+			} else {
+				$problems[] = ['line' => 0, 'message' => $line];
+			}
+		}
+		// Put line-numbered problems first: they are the actionable ones.
+		usort($problems, function ($a, $b) {
+			return ($a['line'] === 0) - ($b['line'] === 0);
+		});
+		return $problems;
 	}
 
 	/**
