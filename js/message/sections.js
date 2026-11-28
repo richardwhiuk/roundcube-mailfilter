@@ -150,13 +150,14 @@ export function placeInSection(doc, section, folder) {
 }
 
 /**
- * The rules with a new rule (condition, and one action) added, as text,
- * and where the rule starts in it. where is { section: index } (into
- * sectionChoices) or { newSection: 'Heading' }, which goes at the end of
- * the file. Everything else is kept exactly as it was. Throws if the
- * visual editor can't read the rules (the error says why).
+ * Reads the rules and adds a new rule (condition, and one action) to
+ * them: { doc, item } (the model with the rule in it, and the rule).
+ * where is { section: index } (into sectionChoices), { section, before:
+ * index } (just above that top-level item, in doc.items as read), or
+ * { newSection: 'Heading' }, which goes at the end of the file. Throws if
+ * the visual editor can't read the rules (the error says why).
  */
-export function addRule(text, condition, action, where = {}) {
+export function placeRule(text, condition, action, where = {}) {
 	const r = readVisual(text);
 	if (!r.ok) throw new Error(r.reason);
 	const doc = r.doc;
@@ -168,14 +169,30 @@ export function addRule(text, condition, action, where = {}) {
 		heading.leading = doc.items.length ? '\n\n' : '';
 		insertItem(doc, null, doc.items.length, heading);
 		item = insertItem(doc, null, doc.items.length, rule);
+	} else if (where.before != null) {
+		item = insertItem(doc, null, Math.min(where.before, doc.items.length), rule);
 	} else {
 		const all = sections(doc);
 		const section = where.section != null ? all[where.section] : null;
 		const index = section ? placeInSection(doc, section, action.folder ?? '') : doc.items.length;
 		item = insertItem(doc, null, index, rule);
 	}
+	return { doc, item };
+}
+
+/**
+ * The rules with a new rule added (see placeRule), as text, and where the
+ * rule starts in it. Everything else is kept exactly as it was.
+ */
+export function addRule(text, condition, action, where = {}) {
+	const { doc, item } = placeRule(text, condition, action, where);
 	const { text: out, positions } = printVisualWithPositions(doc);
 	return { text: out, offset: positions.get(item.id) };
+}
+
+/** Which section (index into sectionChoices) a top-level item is in. */
+export function sectionOf(doc, item) {
+	return sections(doc).findIndex((s) => s.items.includes(item) || s.heading.includes(item));
 }
 
 /** Why a new section's name can't be used, or null. */

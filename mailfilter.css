@@ -523,7 +523,6 @@ html.dark-mode .mf-toolbar .mf-problems.active { background: #4a2125; border-col
 .mf-dialog-condition-label { margin: 0; }
 .mf-dialog-condition .form-control { width: 100%; box-sizing: border-box; padding-right: 2em; }
 .mf-dialog-condition .mf-dialog-hint, .mf-dialog-condition .mf-dialog-problem { grid-column: 2 / -1; margin: 0; }
-.mf-dialog-unavailable .mf-dialog-condition-label { color: #888; }
 .mf-dialog-section-name { margin-top: .4em; }
 .mf-dialog-unsupported { margin: 0 0 .8em; padding: .4em .6em; border-radius: 4px; background: #fff8c5; color: #4d3800; }
 .mf-dialog-unsupported p { margin: 0 0 .3em; }
@@ -532,10 +531,18 @@ html.dark-mode .mf-toolbar .mf-problems.active { background: #4a2125; border-col
 .mf-dialog-preview summary { cursor: pointer; color: #555; font-size: 92%; margin-top: .3em; }
 .mf-dialog-code { margin: .3em 0 0; font-size: 90%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mf-dialog-actions { display: flex; justify-content: flex-end; }
+.mf-dialog-now { margin: 0 0 .8em; padding: .5em .7em; border-radius: 4px; background: #eef5fb; color: #1f3b52; overflow-wrap: anywhere; }
+.mf-dialog-now .mf-dialog-hint { margin-top: .2em; }
+.mf-dialog-warning { margin: 0 0 .8em; padding: .5em .7em; border-radius: 4px; background: #fff8c5; color: #4d3800; overflow-wrap: anywhere; }
+.mf-dialog-warning p { margin: 0 0 .4em; }
+.mf-dialog-warning p:last-child { margin: 0; }
+.mf-dialog-warning .btn, .mf-dialog-warning .button { margin: 0; }
+.mf-dialog-shadow-unknown { margin: -.4em 0 .8em; }
 .mf-dialog-actions .btn, .mf-dialog-actions .button { margin: 0; }
 html.dark-mode .mf-dialog-preview { background: #232c31; }
-html.dark-mode .mf-dialog-unsupported { background: #3b3214; color: #f2d98a; }
-html.dark-mode .mf-dialog-preview summary, html.dark-mode .mf-dialog-unavailable .mf-dialog-condition-label { color: #a8b4b8; }
+html.dark-mode .mf-dialog-unsupported, html.dark-mode .mf-dialog-warning { background: #3b3214; color: #f2d98a; }
+html.dark-mode .mf-dialog-now { background: #1d2a33; color: #c5d1d3; }
+html.dark-mode .mf-dialog-preview summary { color: #a8b4b8; }
 html.dark-mode .mf-dialog-note, html.dark-mode .mf-dialog-hint, html.dark-mode .mf-dialog-loading { color: #a8b4b8; }
 html.dark-mode .mf-dialog-notice { background: #3b3214; color: #f2d98a; }
 html.dark-mode .mf-dialog-error { background: #4a2125; color: #ffa198; }

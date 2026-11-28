@@ -461,34 +461,62 @@ class mailfilter extends rcube_plugin
 	}
 
 	/**
-	 * The headers the dialog offers rules for. Addresses are decoded (for
-	 * showing and for address rules); other values are raw, as maildrop
-	 * matches them, with any non-UTF-8 bytes dropped.
+	 * The message's headers for the dialog:
+	 * - from, to, cc, replyTo, sender: decoded address lists, for the
+	 *   conditions offered;
+	 * - listId, subject: values as maildrop matches them (decoded);
+	 * - lines: every header as maildrop matches patterns against it,
+	 *   [[name, value], ...]: values decoded to UTF-8, address headers
+	 *   written as address lists, folded lines joined;
+	 * - hasaddr: the lower-cased addresses hasaddr() looks for.
+	 * Any bytes that aren't UTF-8 are dropped.
 	 */
 	private function message_headers($raw)
 	{
 		$fields = MessageHeaders::parse($raw);
-		$addresses = function ($name) use ($fields) {
+		$decode = function ($value) {
 			$out = [];
-			$value = MessageHeaders::joined($fields, $name);
-			if ($value === '') {
-				return $out;
-			}
 			foreach ((array) rcube_mime::decode_address_list($value, null, true) as $a) {
 				$address = isset($a['mailto']) ? trim((string) $a['mailto']) : '';
 				if ($address === '' || strpos($address, '@') === false || isset($out[strtolower($address)])) {
 					continue;
 				}
 				$out[strtolower($address)] = [
-					'name'    => rcube_charset::clean(isset($a['name']) ? (string) $a['name'] : ''),
+					'name'    => rcube_charset::clean(isset($a['name']) ? trim((string) $a['name']) : ''),
 					'address' => rcube_charset::clean($address),
 				];
 			}
 			return array_values($out);
 		};
-		$raw_value = function ($name) use ($fields) {
-			return rcube_charset::clean(MessageHeaders::first($fields, $name));
+		$addresses = function ($name) use ($fields, $decode) {
+			$value = MessageHeaders::joined($fields, $name);
+			return $value === '' ? [] : $decode($value);
 		};
+		$text = function ($value) {
+			return rcube_charset::clean(trim(str_replace(["\r", "\n"], ' ', (string) rcube_mime::decode_header($value))));
+		};
+
+		$lines = [];
+		foreach (MessageHeaders::lines($raw) as $line) {
+			list($name, $value) = $line;
+			if (in_array(strtolower($name), MessageHeaders::ADDRESS_HEADERS, true)) {
+				$shown = [];
+				foreach ($decode($value) as $a) {
+					$shown[] = $a['name'] !== '' ? $a['name'] . ' <' . $a['address'] . '>' : $a['address'];
+				}
+				$value = implode(', ', $shown);
+			} else {
+				$value = $text($value);
+			}
+			$lines[] = [rcube_charset::clean($name), $value];
+		}
+
+		$hasaddr = [];
+		foreach (MessageHeaders::HASADDR_HEADERS as $name) {
+			foreach ($addresses($name) as $a) {
+				$hasaddr[] = strtolower($a['address']);
+			}
+		}
 
 		return [
 			'from'    => $addresses('from'),
@@ -496,9 +524,10 @@ class mailfilter extends rcube_plugin
 			'cc'      => $addresses('cc'),
 			'replyTo' => $addresses('reply-to'),
 			'sender'  => $addresses('sender'),
-			'listId'  => $raw_value('list-id'),
-			'subject' => $raw_value('subject'),
-			'subjectDecoded' => rcube_charset::clean(rcube_mime::decode_header(MessageHeaders::first($fields, 'subject'))),
+			'listId'  => $text(MessageHeaders::first($fields, 'list-id')),
+			'subject' => $text(MessageHeaders::first($fields, 'subject')),
+			'lines'   => $lines,
+			'hasaddr' => array_values(array_unique($hasaddr)),
 		];
 	}
 

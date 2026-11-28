@@ -1,6 +1,8 @@
 // The "Create rule" dialog's content: a rule for mail like the selected
 // message. You tick the conditions to match (offered from its headers),
-// choose a folder and a section, and Add rule saves it.
+// choose a folder and a section, and Add rule saves it. It also says where
+// the rules send the message now, and warns if an earlier rule would catch
+// it before the new one (see matcher.js).
 //
 // mail.js puts this in a Roundcube dialog, whose buttons call submit(), and
 // talks to the server: `host` provides save(text, hash), reload(),
@@ -11,8 +13,10 @@ import { useState, useEffect, useLayoutEffect, useMemo } from 'preact/hooks';
 import { readVisual, testProblem } from '../visual/model.js';
 import { folderToInput, folderFromInput, folderInputProblem } from '../visual/drafts.js';
 import { folderExists, foldersKnown, folderNames, createFolder, onFoldersChange, setFolders } from '../visual/folders.js';
-import { suggestions, suggestedFolder, rowTest, ruleText, ruleWords } from './rule.js';
-import { sectionChoices, matchSection, suggestedSectionName, addRule, sectionNameProblem } from './sections.js';
+import { suggestions, suggestedFolder, rowTest, ruleText, ruleWords, conditionWords } from './rule.js';
+import { sectionChoices, matchSection, suggestedSectionName, addRule, placeRule, sectionOf, sectionNameProblem } from './sections.js';
+import { messageOf, deliver, conditionResult, topLevelOf } from './matcher.js';
+import { actionParts } from '../visual/labels.js';
 
 const NEW = 'new';
 
@@ -45,7 +49,7 @@ function Dialog({ host, api }) {
 		setData(d);
 		setLoadError(null);
 		setForm((f) => {
-			if (f) return { ...f, section: null };
+			if (f) return { ...f, section: null, before: null };
 			const rows = suggestions(d.headers);
 			const folder = suggestedFolder(d.folder);
 			return {
@@ -57,6 +61,7 @@ function Dialog({ host, api }) {
 				folderInput: folder === null ? '' : folderToInput(folder),
 				section: null, // null: chosen from the folder; else an index or NEW
 				sectionName: null, // null: suggested from the folder
+				before: null, // a top-level item index: just above it
 			};
 		});
 	};
@@ -65,6 +70,9 @@ function Dialog({ host, api }) {
 	const parsed = useMemo(() => (data ? readVisual(data.rules) : null), [data]);
 	const choices = useMemo(() => (parsed && parsed.ok ? sectionChoices(parsed.doc) : []), [parsed]);
 	const ready = !!(parsed && parsed.ok);
+	const msg = useMemo(() => (data ? messageOf(data.headers) : null), [data]);
+	// Where the rules send the message now.
+	const now = useMemo(() => (ready ? deliver(parsed.doc, msg) : null), [parsed, msg]);
 
 	// The rule, and what's wrong with it.
 	let rule = null;
@@ -95,7 +103,18 @@ function Dialog({ host, api }) {
 	// The dialog's Add rule button (outside this view) follows straight away.
 	useLayoutEffect(() => host.setCanSubmit(canSubmit), [canSubmit]);
 
-	const where = () => (section === NEW ? { newSection: sectionName } : { section });
+	const where = () => {
+		if (form.before != null) return { section, before: form.before };
+		return section === NEW ? { newSection: sectionName } : { section };
+	};
+
+	// Where the rules would send the message with the new rule added.
+	const placedKey = rule && ready && !problems.sectionName ? JSON.stringify([rule, where()]) : null;
+	const after = useMemo(() => {
+		if (!placedKey) return null;
+		const placed = placeRule(data.rules, rule.condition, rule.action, where());
+		return { ...placed, result: deliver(placed.doc, msg), matches: conditionResult(rule.condition, msg) };
+	}, [data, placedKey]);
 
 	api.submit = async () => {
 		setTouched(true);
@@ -152,12 +171,19 @@ function Dialog({ host, api }) {
 		sectionNote = form.section === null && folder !== null
 			? 'No section matches this folder, so a new one is added at the end.'
 			: 'The new section is added at the end of your rules.';
+	} else if (form.before != null) {
+		sectionNote = 'Above the earlier rule that would catch this message first.';
 	} else if (form.section === null && match.how) {
 		sectionNote = SECTION_REASONS[match.how];
 	}
+	const sectionLabel = (doc, item) => {
+		const i = sectionOf(doc, item);
+		return i >= 0 ? sectionChoices(doc)[i].label : null;
+	};
 
 	return (
 		<form class="mf-dialog-form" onSubmit={(e) => { e.preventDefault(); api.submit(); }}>
+			{now && <Now result={now} section={now.action ? sectionLabel(parsed.doc, topLevelOf(now)) : null} />}
 			<fieldset class="mf-dialog-group" disabled={busy}>
 				<legend class="mf-dialog-label">
 					Match mail with{' '}
@@ -183,7 +209,7 @@ function Dialog({ host, api }) {
 				<label class="mf-dialog-label" for="mf-dialog-folder">Move it to the folder</label>
 				<input id="mf-dialog-folder" class={'form-control' + (show('folder') ? ' is-invalid' : '')} value={form.folderInput}
 					list="mf-dialog-folders" placeholder="Folder/Subfolder" aria-invalid={show('folder') ? 'true' : 'false'}
-					disabled={busy} onInput={(e) => set({ folderInput: e.currentTarget.value })} />
+					disabled={busy} onInput={(e) => set({ folderInput: e.currentTarget.value, before: null })} />
 				<datalist id="mf-dialog-folders">{folderNames().map((f) => <option value={folderToInput(f)} />)}</datalist>
 				{show('folder') && <div class="mf-dialog-problem">{problems.folder}</div>}
 				{missing && <div class="mf-dialog-note">There's no folder “{form.folderInput.trim()}” yet. It will be created.</div>}
@@ -195,7 +221,7 @@ function Dialog({ host, api }) {
 					<select id="mf-dialog-section" class="form-control custom-select" disabled={busy} value={String(section)}
 						onChange={(e) => {
 							const v = e.currentTarget.value;
-							set({ section: v === NEW ? NEW : Number(v) });
+							set({ section: v === NEW ? NEW : Number(v), before: null });
 						}}>
 						{choices.map((c, i) => <option value={String(i)}>{c.label}</option>)}
 						<option value={NEW}>New section…</option>
@@ -229,6 +255,11 @@ function Dialog({ host, api }) {
 				</div>
 			)}
 
+			{after && (
+				<Shadow after={after} sectionLabel={sectionLabel} disabled={busy}
+					onMoveAbove={(item) => set({ section: sectionOf(after.doc, item), before: after.doc.items.indexOf(item) })} />
+			)}
+
 			<div class="mf-dialog-actions">
 				<button type="button" class="btn btn-secondary button mf-dialog-open-rules" disabled={busy} onClick={openRules}>
 					Open in rules editor
@@ -253,7 +284,7 @@ function ConditionRow({ row, form, set, problem }) {
 	if (row.key === 'subject') {
 		what = (
 			<input class={'form-control mf-dialog-subject' + (problem ? ' is-invalid' : '')} aria-label="Subject text"
-				value={form.subject} disabled={!!row.unavailable}
+				value={form.subject}
 				onInput={(e) => {
 					const subject = e.currentTarget.value;
 					set((f) => ({ subject, ticked: ticked(f, true) }));
@@ -273,18 +304,89 @@ function ConditionRow({ row, form, set, problem }) {
 		what = <span class="mf-dialog-value">{row.options[0].label}</span>;
 	}
 	return (
-		<div class={'mf-dialog-condition mf-dialog-condition-' + row.key + (row.unavailable ? ' mf-dialog-unavailable' : '')}>
-			<input type="checkbox" id={id} checked={!!form.ticked[row.key]} disabled={!!row.unavailable}
+		<div class={'mf-dialog-condition mf-dialog-condition-' + row.key}>
+			<input type="checkbox" id={id} checked={!!form.ticked[row.key]}
 				onChange={(e) => {
 					const on = e.currentTarget.checked;
 					set((f) => ({ ticked: ticked(f, on) }));
 				}} />
 			<label for={id} class="mf-dialog-condition-label">{row.label}</label>
 			{what}
-			{row.unavailable && <div class="mf-dialog-hint">{row.unavailable}</div>}
 			{problem && <div class="mf-dialog-problem">{problem}</div>}
 		</div>
 	);
+}
+
+// A rule (and the rules it is inside) in words, in quotes.
+const quoted = (rules) => rules.map((r) => `“${conditionWords(r.condition)}”`).join(' › ');
+
+const ruleCount = (n) => (n === 1 ? '1 rule' : `${n} rules`);
+
+// "move this message to Shopping › Shop", "discard this message".
+function doing(action, what) {
+	const a = actionParts(action);
+	if (a.kind === 'discard') return `discard ${what}`;
+	return `${a.kind === 'forward' ? 'forward' : 'move'} ${what} to ${a.target}`;
+}
+
+// Where the rules send the message now.
+function Now({ result, section }) {
+	const where = section ? ` (section ${section})` : '';
+	let text;
+	if (!result.action) {
+		text = 'No rule matches this message, so it stays in your Inbox.';
+	} else if (!result.rules.length) {
+		text = `Your rules ${doing(result.action.action, 'all mail that gets this far, including this message')}${where}.`;
+	} else {
+		text = `Your rules ${doing(result.action.action, 'this message')}, with the rule ${quoted(result.rules)}${where}.`;
+	}
+	const unknown = result.unknown;
+	return (
+		<div class="mf-dialog-now" role="status">
+			<div>{text}</div>
+			{unknown.length > 0 && (
+				<div class="mf-dialog-hint" title={unknown.map((r) => conditionWords(r.condition)).join('\n')}>
+					{ruleCount(unknown.length)} before that can't be checked here, and might match first.
+				</div>
+			)}
+		</div>
+	);
+}
+
+// Whether the new rule would decide where the message goes: a warning if
+// an earlier rule catches it first, with a way to move the new rule above.
+function Shadow({ after, sectionLabel, disabled, onMoveAbove }) {
+	const { result, item, doc, matches } = after;
+	if (matches === false) {
+		return <div class="mf-dialog-warning" role="status">This rule doesn't match this message itself.</div>;
+	}
+	const decider = topLevelOf(result);
+	if (decider && decider !== item && doc.items.indexOf(decider) < doc.items.indexOf(item)) {
+		const section = sectionLabel(doc, decider);
+		const by = result.rules.length ? `the rule ${quoted(result.rules)}` : 'an action that applies to all mail';
+		return (
+			<div class="mf-dialog-warning" role="status">
+				<p>
+					An earlier rule would still catch this message first: {by}
+					{section ? ` (section ${section})` : ''} would {doing(result.action.action, 'it')}.
+					The new rule would never see mail like it.
+				</p>
+				<button type="button" class="btn btn-secondary button mf-dialog-move-above" disabled={disabled}
+					onClick={() => onMoveAbove(decider)}>
+					Put the new rule above it
+				</button>
+			</div>
+		);
+	}
+	const unknown = result.unknown.filter((r) => doc.items.indexOf(r) < doc.items.indexOf(item));
+	if (unknown.length) {
+		return (
+			<div class="mf-dialog-hint mf-dialog-shadow-unknown" title={unknown.map((r) => conditionWords(r.condition)).join('\n')}>
+				{ruleCount(unknown.length)} before the new rule can't be checked here, and might catch this message first.
+			</div>
+		);
+	}
+	return null;
 }
 
 /**

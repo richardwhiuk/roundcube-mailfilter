@@ -33,7 +33,8 @@ them from the browser without logging in to the server.
   `exit` at the same level always stops first, are flagged too.
 - **Create a rule from a message.** A toolbar button in the mail view opens
   a dialog that adds a rule for mail like the selected message, without
-  leaving your inbox.
+  leaving your inbox. It shows which of your rules handles that message now,
+  and warns if an earlier rule would catch it before the new one.
 - **Unsaved changes** are marked, with Save and Discard buttons and a warning
   before you leave the page.
 

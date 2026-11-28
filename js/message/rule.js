@@ -64,7 +64,7 @@ const sameAddress = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
  * The conditions the dialog offers for a message, as rows: [{ key, label,
  * options: [{ label, test }], choice (index of the option chosen at first),
  * ticked (at first) }]. The subject row has `subject` (the text to start
- * with) instead of options, and `unavailable` (why) if it can't be used.
+ * with) instead of options.
  */
 export function suggestions(headers) {
 	const rows = [];
@@ -108,16 +108,10 @@ export function suggestions(headers) {
 		}
 	}
 
-	// maildrop matches the raw header, so an encoded subject
-	// ("=?UTF-8?B?...?=") can't be matched as the text it shows.
+	// maildrop matches the subject decoded (see matcher.js), so the text
+	// shown is the text to match.
 	const subject = headers.subject.trim();
-	if (subject) {
-		const encoded = /=\?[^?]+\?[bqBQ]\?/.test(subject) || /[^\x20-\x7e]/.test(subject);
-		rows.push({
-			key: 'subject', label: 'Subject contains', subject: encoded ? '' : subject, choice: 0,
-			unavailable: encoded ? "This message's subject is encoded, so maildrop can't match it as text." : null,
-		});
-	}
+	if (subject) rows.push({ key: 'subject', label: 'Subject contains', subject, choice: 0 });
 
 	// Tick the most telling condition: the mailing list, else the sender.
 	const first = rows.find((r) => r.key === 'listId') || rows.find((r) => r.key === 'from') || rows.find((r) => r.key === 'sentTo');
@@ -136,9 +130,18 @@ export function ruleText(condition, action) {
 	return `if (${conditionText(condition)})\n{\n  ${actionText(action)}\n}`;
 }
 
-/** The rule in words: "From domain is example.com and Sent to a@b.com → Move to Shopping › Offers". */
-export function ruleWords(condition, action) {
-	const tests = condition.tests.map((t) => testParts(t).map((p) => p.text).join(' ')).join(` ${joinWord(condition)} `);
+/** A condition in words: "From domain is example.com and Sent to a@b.com". */
+export function conditionWords(condition) {
+	return condition.tests.map((t) => testParts(t).map((p) => p.text).join(' ')).join(` ${joinWord(condition)} `);
+}
+
+/** An action in words: "Move to Shopping › Offers". */
+export function actionWords(action) {
 	const a = actionParts(action);
-	return `${tests} → ${a.verb}${a.target ? ' ' + a.target : ''}`;
+	return a.verb + (a.target ? ' ' + a.target : '');
+}
+
+/** The rule in words: "From domain is example.com → Move to Shopping › Offers". */
+export function ruleWords(condition, action) {
+	return `${conditionWords(condition)} → ${actionWords(action)}`;
 }
