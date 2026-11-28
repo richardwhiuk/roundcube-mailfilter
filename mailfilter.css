@@ -1,8 +1,8 @@
 /* Mail filter rules editor (editor.min.js). */
 
 .mailfilter-editor {
-	height: 65vh;
-	min-height: 20em;
+	height: var(--mf-height, 65vh);
+	min-height: 15em;
 	border: 1px solid #ccc;
 	border-radius: 4px;
 	font-size: 13px;
@@ -119,8 +119,8 @@ html.dark-mode #mailfilter-problems { color: #ff7b72; }
 /* ---- Visual view ---- */
 
 .mf-visual {
-	height: 65vh;
-	min-height: 20em;
+	height: var(--mf-height, 65vh);
+	min-height: 15em;
 	display: flex;
 	flex-direction: column;
 	border: 1px solid #ccc;
@@ -356,8 +356,8 @@ html.dark-mode #mailfilter-problems { color: #ff7b72; }
 
 .mf-empty, .mf-unsupported { color: #555; padding: 1em; }
 .mf-unsupported {
-	height: 65vh;
-	min-height: 20em;
+	height: var(--mf-height, 65vh);
+	min-height: 15em;
 	border: 1px solid #ccc;
 	border-top: none;
 	background: #fff;

@@ -303,6 +303,58 @@ export function attach(textarea, options = {}) {
 		// CodeMirror can't measure itself while hidden.
 		if (name === 'code') view.requestMeasure();
 		if (focusTab) tabs[name].focus();
+		fit();
+	}
+
+	// Sizes the editor to fill the space it is given: the visible height of
+	// the nearest scrolling container (Elastic's form area, or the page),
+	// less whatever is above and below the editor. Then only the editor's
+	// own content scrolls, not the page around it as well.
+	const MIN_HEIGHT = 240;
+	const scroller = (() => {
+		for (let el = wrap.parentElement; el && el !== document.body; el = el.parentElement) {
+			const o = getComputedStyle(el).overflowY;
+			if (o === 'auto' || o === 'scroll') return el;
+		}
+		return null; // the page itself
+	})();
+	// Marks the end of the scrolling content, to measure what follows the
+	// editor (e.g. the list of problems from a rejected save).
+	const end = document.createElement('div');
+	end.className = 'mailfilter-end';
+	(scroller ?? document.body).appendChild(end);
+
+	function fit() {
+		const panel = current === 'code' ? view.dom : panels.visual.firstElementChild;
+		if (!panel || !wrap.isConnected) return;
+		const box = panel.getBoundingClientRect();
+		const top = scroller ? scroller.getBoundingClientRect().top : 0;
+		const scrolled = scroller ? scroller.scrollTop : window.scrollY;
+		const visible = scroller ? scroller.clientHeight : window.innerHeight;
+		const padding = parseFloat(getComputedStyle(scroller ?? document.body)[scroller ? 'paddingBottom' : 'marginBottom']) || 0;
+		// Positions within the scrolling content (as if scrolled to the top).
+		const above = box.top - top + scrolled;
+		const below = end.getBoundingClientRect().top - box.bottom + padding;
+		const height = Math.max(MIN_HEIGHT, Math.floor(visible - above - below) - 1);
+		wrap.style.setProperty('--mf-height', height + 'px');
+		if (current === 'code') view.requestMeasure();
+	}
+
+	let fitQueued = false;
+	const queueFit = () => {
+		if (fitQueued) return;
+		fitQueued = true;
+		requestAnimationFrame(() => {
+			fitQueued = false;
+			fit();
+		});
+	};
+	window.addEventListener('resize', queueFit);
+	// Re-fit when things around the editor change size (fonts loading, the
+	// skin's layout settling, messages above or below it).
+	if (window.ResizeObserver) {
+		const ro = new ResizeObserver(queueFit);
+		ro.observe(scroller ?? document.body);
 	}
 
 	for (const name of Object.keys(tabs)) {
@@ -325,6 +377,8 @@ export function attach(textarea, options = {}) {
 	updateDirty(textarea.value);
 	const initial = refreshVisual();
 	showTab(initial.ok && !(options.serverErrors ?? []).length ? 'visual' : 'code');
+	// Once more after the page has finished laying out.
+	queueFit();
 
 	const errors = () => view.state.field(analysisField).result.errors;
 
