@@ -1,0 +1,34 @@
+<roundcube:object name="doctype" value="html5" />
+<html>
+<head>
+<roundcube:include file="/includes/links.html" />
+</head>
+<roundcube:if condition="env:extwin" /><body class="noscroll extwin"><roundcube:else /><body class="noscroll"><roundcube:endif />
+
+<roundcube:include file="/includes/header.html" />
+
+<div id="mainscreen" class="offset">
+
+<h1 class="voice"><roundcube:label name="settings" /> : <roundcube:label name="preferences" /></h1>
+
+<roundcube:include file="/includes/settingstabs.html" />
+
+<div id="preferences-box" class="uibox contentbox" role="main">
+        <div class="boxcontent">
+	        <roundcube:object name="ruleform" class="propform" />
+	</div>
+
+	<div class="footerleft formbuttons">
+        	<roundcube:button command="save" class="button mainaction" label="save" />
+        </div>
+</div>
+
+</div>
+
+</div>
+
+<roundcube:include file="/includes/footer.html" />
+
+</body>
+</html>
+
