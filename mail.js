@@ -95,7 +95,7 @@ rcmail.addEventListener('init', function () {
 				click: function () { popup.dialog('close'); }
 			}
 		], {
-			width: 560,
+			width: 620,
 			close: function () {
 				view.destroy();
 				open = null;
@@ -116,6 +116,17 @@ rcmail.addEventListener('init', function () {
 			reload: load,
 			createFolder: function (name) {
 				return request('folder', 'plugin.mailfilter.createfolder', { _folder: name }, true);
+			},
+			// To the rules page, which adds the rule as an unsaved change (see
+			// client.js). sessionStorage keeps it out of the URL.
+			openRules: function (handoff) {
+				try {
+					window.sessionStorage.setItem('mailfilter.pendingRule', JSON.stringify(handoff));
+				} catch (e) {
+					// Without storage, the rules page just opens.
+				}
+				popup.dialog('close');
+				rcmail.location_href(rcmail.env.mailfilter_rules_url, window);
 			},
 			done: function () {
 				popup.dialog('close');

@@ -170,7 +170,7 @@ function buildTabs() {
  * options.createFolder(name): creates a folder, returning a Promise that
  *   resolves once setFolders() has been called with the new list.
  * Returns { view, hasErrors(), focusFirstError(), showTab(name), currentTab(),
- *   isEditing(), isDirty() }.
+ *   isEditing(), isDirty(), discard(), replaceText(text, offset) }.
  */
 export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
@@ -398,6 +398,18 @@ export function attach(textarea, options = {}) {
 			// Re-read, which also closes any open form in the visual view.
 			if (current === 'visual') refreshVisual();
 			return true;
+		},
+		/**
+		 * Replaces the rules with text, as one step that Undo can reverse
+		 * (e.g. a rule added from a message), and shows offset in the
+		 * code editor if given.
+		 */
+		replaceText(text, offset) {
+			applyVisualText(text);
+			// The visual view hasn't shown this text yet.
+			visualVersion = -1;
+			if (current === 'visual') refreshVisual();
+			if (offset != null) showCode(offset);
 		},
 		hasErrors: () => errors().length > 0,
 		focusFirstError() {

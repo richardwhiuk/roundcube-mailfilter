@@ -1,24 +1,36 @@
-// Tests of the "Create rule" dialog in the mail view: the rule logic
-// (js/message/rule.js), the dialog (message.min.js, in jsdom), and mail.js
-// against a small stand-in for Roundcube's rcmail.
+// Tests of the "Create rule" dialog in the mail view: the conditions
+// offered (js/message/rule.js), choosing and placing the section
+// (js/message/sections.js), the dialog (message.min.js, in jsdom), mail.js
+// against a small stand-in for Roundcube's rcmail, and the rules page
+// picking up a rule handed over by "Open in rules editor" (client.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { addRule, domainOf, suggestedFolder } from '../js/message/rule.js';
+import { domainOf, suggestedFolder, domainAndParents, suggestions, rowTest, ruleText, ruleWords } from '../js/message/rule.js';
+import { sectionChoices, matchSection, suggestedSectionName, addRule, sectionNameProblem } from '../js/message/sections.js';
+import { readVisual } from '../js/visual/model.js';
 
 const bundle = readFileSync(new URL('../message.min.js', import.meta.url), 'utf8');
+const editorBundle = readFileSync(new URL('../editor.min.js', import.meta.url), 'utf8');
 const mailjs = readFileSync(new URL('../mail.js', import.meta.url), 'utf8');
+const clientjs = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const fixture = readFileSync(new URL('./fixtures/sample.mailfilter', import.meta.url), 'utf8');
 
-const FOLDERS = ['News.Daily', 'Shopping.Shop', 'Junk', 'Caf&AOk-'];
+// The fixture's sections: 0 "Via web UI", 1 "Definite spam…", 2 "Filter
+// email" (empty), 3 "News", 4 "Shopping" (Shopping.*, Travel.Hotels,
+// Lists.Example), 5 "Work".
+const FOLDERS = ['News.Daily', 'News.Paper', 'News.New York Times', 'Shopping.Beer 52', 'Shopping.Shop',
+	'Shopping.Wine', 'Travel.Hotels', 'Lists.Example', 'Work.Cron', 'Junk', 'Caf&AOk-'];
 
-function headers(from = 'News <news@mail.example.com>') {
-	const [, name, address] = /^(?:(.*) )?<?([^<>]+)>?$/.exec(from);
+const addr = (address, name = '') => ({ name, address });
+
+function headers(over = {}) {
 	return {
-		from: [{ name: name || '', address }],
-		to: [{ name: '', address: 'me@example.org' }],
-		cc: [], replyTo: [], sender: [], listId: '', subject: 'Hello', subjectDecoded: 'Hello',
+		from: [addr('news@mail.example.com', 'News')],
+		to: [addr('me@example.org')],
+		cc: [], replyTo: [], sender: [], listId: '', subject: 'Hello there', subjectDecoded: 'Hello there',
+		...over,
 	};
 }
 
@@ -26,8 +38,11 @@ function headers(from = 'News <news@mail.example.com>') {
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
 const data = (over = {}) => ({ headers: headers(), folder: '', folders: FOLDERS, rules: fixture, hash: 'h1', ...over });
+const fromDomain = (value) => ({ op: 'and', tests: [{ type: 'header', header: 'From', match: 'domain', value, negate: false }] });
+const toFolder = (folder) => ({ type: 'folder', folder });
+const doc = () => readVisual(fixture).doc;
 
-// --- rule.js -------------------------------------------------------------------
+// --- rule.js: the conditions offered ------------------------------------------
 
 test('domainOf and suggestedFolder', () => {
 	assert.equal(domainOf('News@Mail.Example.COM'), 'mail.example.com');
@@ -38,20 +53,150 @@ test('domainOf and suggestedFolder', () => {
 	assert.equal(suggestedFolder('Shopping.Shop'), 'Shopping.Shop');
 });
 
-test('addRule appends the rule and keeps the rest of the file exactly', () => {
-	const out = addRule(fixture, { op: 'and', tests: [{ type: 'header', header: 'From', match: 'domain', value: 'example.com', negate: false }] },
-		{ type: 'folder', folder: 'Shopping.Shop' });
-	assert.equal(out, fixture.replace(/\n$/, '') + '\n\nif (/^From:.*@example\\.com/)\n{\n  to "Maildir/.Shopping.Shop"\n}\n');
+test('domainAndParents leaves out registries like co.uk', () => {
+	assert.deepEqual(domainAndParents('a.mail.example.co.uk'), ['a.mail.example.co.uk', 'mail.example.co.uk', 'example.co.uk']);
+	assert.deepEqual(domainAndParents('mail.example.com'), ['mail.example.com', 'example.com']);
+	assert.deepEqual(domainAndParents('example.com'), ['example.com']);
+	assert.deepEqual(domainAndParents('shop.com.au'), ['shop.com.au']);
 });
 
-test('addRule to an empty file', () => {
-	const out = addRule('', { op: 'and', tests: [{ type: 'header', header: 'From', match: 'domain', value: 'a.com', negate: false }] },
-		{ type: 'folder', folder: 'A' });
-	assert.equal(out, 'if (/^From:.*@a\\.com/)\n{\n  to "Maildir/.A"\n}\n');
+test('suggestions: From offers the address, the domain and the domains above it', () => {
+	const rows = suggestions(headers({ from: [addr('News@Mail.Example.co.uk')] }));
+	const from = rows.find((r) => r.key === 'from');
+	assert.deepEqual(from.options.map((o) => o.label), [
+		'address is news@mail.example.co.uk',
+		'domain is mail.example.co.uk',
+		'domain or subdomain of mail.example.co.uk',
+		'domain or subdomain of example.co.uk',
+	]);
+	assert.equal(from.choice, 1, 'the domain at first');
+	assert.equal(from.ticked, true);
+	assert.deepEqual(from.options[3].test, { type: 'header', header: 'From', match: 'domainOrSub', value: 'example.co.uk', negate: false });
+});
+
+test('suggestions: Sent to offers every To and Cc address, starting with one that is not the sender', () => {
+	const rows = suggestions(headers({
+		from: [addr('a@shop.example')],
+		to: [addr('A@shop.example'), addr('me@example.org')],
+		cc: [addr('abc_123@privaterelay.appleid.com'), addr('me@example.org'), addr('not valid@x')],
+	}));
+	const sentTo = rows.find((r) => r.key === 'sentTo');
+	assert.deepEqual(sentTo.options.map((o) => o.label), ['a@shop.example', 'me@example.org', 'abc_123@privaterelay.appleid.com']);
+	assert.equal(sentTo.choice, 1);
+	assert.deepEqual(sentTo.options[2].test, { type: 'sentTo', address: 'abc_123@privaterelay.appleid.com', negate: false });
+	assert.equal(sentTo.ticked, false);
+});
+
+test('suggestions: a mailing list is ticked instead of the sender', () => {
+	const rows = suggestions(headers({ listId: 'Example list <list.example.org>' }));
+	const list = rows.find((r) => r.key === 'listId');
+	assert.equal(list.options[0].label, 'is list.example.org');
+	assert.deepEqual(list.options[0].test, { type: 'header', header: 'List-Id', match: 'contains', value: '<list.example.org>', negate: false });
+	assert.deepEqual(rows.filter((r) => r.ticked).map((r) => r.key), ['listId']);
+});
+
+test('suggestions: Reply-To and Sender only when they differ from From', () => {
+	const rows = suggestions(headers({ replyTo: [addr('help@other.example')], sender: [addr('NEWS@mail.example.com')] }));
+	assert.deepEqual(rows.map((r) => r.key), ['from', 'sentTo', 'replyTo', 'subject']);
+	assert.equal(rows.find((r) => r.key === 'replyTo').options[0].label, 'address is help@other.example');
+});
+
+test('suggestions: an encoded subject cannot be matched', () => {
+	const plainRow = suggestions(headers()).find((r) => r.key === 'subject');
+	assert.equal(plainRow.subject, 'Hello there');
+	assert.equal(plainRow.unavailable, null);
+	assert.deepEqual(rowTest(plainRow, 0, ' Hello '), { type: 'header', header: 'Subject', match: 'contains', value: 'Hello', negate: false });
+	const encoded = suggestions(headers({ subject: '=?UTF-8?B?Q2Fmw6k=?=' })).find((r) => r.key === 'subject');
+	assert.match(encoded.unavailable, /encoded/);
+	assert.equal(encoded.subject, '');
+});
+
+test('suggestions: a message without useful headers', () => {
+	assert.deepEqual(suggestions(headers({ from: [], to: [], subject: '' })), []);
+});
+
+test('ruleText and ruleWords', () => {
+	const condition = { op: 'or', tests: [fromDomain('example.com').tests[0], { type: 'sentTo', address: 'a@b.com', negate: false }] };
+	assert.equal(ruleText(condition, toFolder('Shopping.Caf&AOk-')),
+		'if (/^From:.*@example\\.com/ || hasaddr("a@b.com"))\n{\n  to "Maildir/.Shopping.Caf&AOk-"\n}');
+	assert.equal(ruleWords(condition, toFolder('Shopping.Caf&AOk-')), 'From domain is example.com or Sent to a@b.com → Move to Shopping › Café');
+});
+
+// --- sections.js: choosing and placing the section ------------------------------
+
+test('sectionChoices', () => {
+	assert.deepEqual(sectionChoices(doc()).map((c) => c.label),
+		['Via web UI', "Definite spam  - don't even bother archiving this stuff", 'Filter email', 'News', 'Shopping', 'Work']);
+	assert.equal(sectionChoices(readVisual('if (/x/)\n{\n  exit\n}\n# A\n').doc)[0].label, '(before the first heading)');
+});
+
+test('matchSection: a section with rules for the folder comes first', () => {
+	assert.deepEqual(matchSection(doc(), 'Shopping.Wine'), { index: 4, how: 'folder' });
+	assert.deepEqual(matchSection(doc(), 'shopping.wine'), { index: 4, how: 'folder' }, 'any case');
+	assert.deepEqual(matchSection(doc(), ''), { index: 0, how: 'folder' }, 'the inbox');
+});
+
+test('matchSection: then the section with the closest related folder', () => {
+	assert.deepEqual(matchSection(doc(), 'Shopping.Cheese'), { index: 4, how: 'related' });
+	assert.deepEqual(matchSection(doc(), 'Travel.Flights'), { index: 4, how: 'related' }, 'Travel.Hotels is under Shopping');
+	assert.deepEqual(matchSection(doc(), 'News.Daily.Extra'), { index: 3, how: 'related' });
+});
+
+test('matchSection: then a heading matching part of the folder path', () => {
+	assert.deepEqual(matchSection(doc(), 'Office.Work'), { index: 5, how: 'name' }, 'same name');
+	assert.deepEqual(matchSection(doc(), 'Spam'), { index: 1, how: 'name' }, 'a word of the heading');
+	assert.deepEqual(matchSection(doc(), 'Shoping'), { index: 4, how: 'name' }, 'a close spelling');
+	assert.deepEqual(matchSection(doc(), 'Caf&AOk-.Shopping list'), { index: 4, how: 'name' }, 'a word, in a subfolder');
+});
+
+test('matchSection: no match', () => {
+	assert.deepEqual(matchSection(doc(), 'Hobbies.Cycling'), { index: null, how: null });
+	assert.deepEqual(matchSection(doc(), 'The Guardian'), { index: null, how: null }, '"the" does not count');
+	assert.equal(suggestedSectionName('Hobbies.Cycling'), 'Hobbies');
+	assert.equal(suggestedSectionName('Caf&AOk-.X'), 'Café');
+	assert.equal(suggestedSectionName(''), 'Inbox');
+});
+
+test('addRule: after the last rule for a related folder in the section', () => {
+	const { text, offset } = addRule(fixture, fromDomain('cheese.example'), toFolder('Shopping.Cheese'), { section: 4 });
+	const rule = 'if (/^From:.*@cheese\\.example/)\n{\n  to "Maildir/.Shopping.Cheese"\n}';
+	const wine = 'to "Maildir/.Shopping.Wine"\n}';
+	assert.equal(text, fixture.replace(wine, wine + '\n\n' + rule));
+	assert.ok(text.slice(offset).startsWith(rule));
+});
+
+test('addRule: at the end of the section when nothing is related', () => {
+	const { text } = addRule(fixture, fromDomain('x.example'), toFolder('Other'), { section: 3 });
+	const times = 'to "Maildir/.News.New York Times"\n}';
+	assert.equal(text, fixture.replace(times, times + '\n\nif (/^From:.*@x\\.example/)\n{\n  to "Maildir/.Other"\n}'));
+});
+
+test('addRule: into a section with no rules, after its heading', () => {
+	const { text } = addRule(fixture, fromDomain('x.example'), toFolder('Other'), { section: 2 });
+	assert.equal(text, fixture.replace('# Filter email', '# Filter email\n\nif (/^From:.*@x\\.example/)\n{\n  to "Maildir/.Other"\n}'));
+});
+
+test('addRule: a new section goes at the end of the file', () => {
+	const { text, offset } = addRule(fixture, fromDomain('bikes.example'), toFolder('Hobbies.Cycling'), { newSection: ' Hobbies ' });
+	assert.equal(text, fixture.replace(/\n$/, '') + '\n\n# Hobbies\n\nif (/^From:.*@bikes\\.example/)\n{\n  to "Maildir/.Hobbies.Cycling"\n}\n');
+	assert.ok(text.slice(offset).startsWith('if (/^From:.*@bikes'));
+	// It reads back as a section of its own.
+	assert.equal(sectionChoices(readVisual(text).doc).at(-1).label, 'Hobbies');
+});
+
+test('addRule: to an empty file', () => {
+	assert.equal(addRule('', fromDomain('a.com'), toFolder('A')).text, 'if (/^From:.*@a\\.com/)\n{\n  to "Maildir/.A"\n}\n');
+	assert.equal(addRule('', fromDomain('a.com'), toFolder('A'), { newSection: 'A' }).text, '# A\n\nif (/^From:.*@a\\.com/)\n{\n  to "Maildir/.A"\n}\n');
 });
 
 test('addRule refuses rules the visual editor cannot read', () => {
-	assert.throws(() => addRule('xfilter "reformail -A x"\n', { op: 'and', tests: [] }, { type: 'discard' }));
+	assert.throws(() => addRule('xfilter "reformail -A x"\n', fromDomain('a.com'), toFolder('A')), /doesn't support/);
+});
+
+test('sectionNameProblem', () => {
+	assert.match(sectionNameProblem('  '), /Enter a name/);
+	assert.match(sectionNameProblem('a\nb'), /single line/);
+	assert.equal(sectionNameProblem('Hobbies'), null);
 });
 
 // --- The dialog (message.min.js) ------------------------------------------------
@@ -60,9 +205,8 @@ function dialog() {
 	const dom = new JSDOM('<div id="d"></div>', { runScripts: 'outside-only', pretendToBeVisual: true });
 	const { window } = dom;
 	window.eval(bundle);
-	const calls = { save: [], create: [], reload: 0, done: 0, can: [] };
+	const calls = { save: [], create: [], reload: 0, done: 0, can: [], handoff: [] };
 	const host = {
-		rulesUrl: '/rules',
 		saveResult: () => Promise.resolve({ hash: 'h2' }),
 		save(text, hash) { calls.save.push({ text, hash }); return host.saveResult(); },
 		reload() { calls.reload++; return Promise.resolve(host.reloadData); },
@@ -71,6 +215,7 @@ function dialog() {
 			window.MailfilterMessage.setFolders([...FOLDERS, name]);
 			return Promise.resolve();
 		},
+		openRules(h) { calls.handoff.push(plain(h)); },
 		setCanSubmit(b) { calls.can.push(b); },
 		done() { calls.done++; },
 	};
@@ -82,84 +227,161 @@ function dialog() {
 		input.value = value;
 		input.dispatchEvent(new window.Event('input', { bubbles: true }));
 	};
-	return { window, el, view, host, calls, $, settle, type, canSubmit: () => calls.can[calls.can.length - 1] };
+	const choose = (select, value) => {
+		select.value = value;
+		select.dispatchEvent(new window.Event('change', { bubbles: true }));
+	};
+	const tick = (key, on = true) => {
+		const box = $(`#mf-dialog-${key}`);
+		box.checked = on;
+		box.dispatchEvent(new window.Event('change', { bubbles: true }));
+	};
+	const open = async (d) => {
+		view.load(d);
+		await settle();
+	};
+	return {
+		window, el, view, host, calls, $, settle, type, choose, tick, open,
+		canSubmit: () => calls.can[calls.can.length - 1],
+		words: () => $('.mf-dialog-words') && $('.mf-dialog-words').textContent,
+		section: () => $('#mf-dialog-section'),
+	};
 }
 
-test('dialog: loading, then the fields filled from the message', async () => {
+test('dialog: loading, then the form filled from the message', async () => {
 	const d = dialog();
 	await d.settle();
 	assert.match(d.el.textContent, /Loading/);
 	assert.equal(d.canSubmit(), false);
-	d.view.load(data({ folder: 'Shopping.Shop' }));
-	await d.settle();
-	assert.equal(d.$('#mf-dialog-domain').value, 'mail.example.com');
+	await d.open(data({ folder: 'Shopping.Shop' }));
+	assert.equal(d.$('#mf-dialog-from').checked, true);
+	assert.equal(d.$('.mf-dialog-condition-from select').value, '1', 'From domain');
+	assert.equal(d.$('#mf-dialog-sentTo').checked, false);
 	assert.equal(d.$('#mf-dialog-folder').value, 'Shopping/Shop');
+	assert.equal(d.section().value, '4');
+	assert.match(d.$('.mf-dialog-section-note').textContent, /already has rules for this folder/);
+	assert.equal(d.words(), 'From domain is mail.example.com → Move to Shopping › Shop');
 	assert.equal(d.canSubmit(), true);
+	assert.equal(d.$('.mf-dialog-op'), null, 'all/any only with two or more');
 	const options = [...d.el.querySelectorAll('#mf-dialog-folders option')].map((o) => o.value);
 	assert.ok(options.includes('Café'), 'folder suggestions are decoded');
 });
 
-test('dialog: a message in the inbox suggests no folder, and needs one', async () => {
+test('dialog: Add rule puts the rule in the matched section, against the hash read', async () => {
 	const d = dialog();
-	d.view.load(data());
-	await d.settle();
-	assert.equal(d.$('#mf-dialog-folder').value, '');
-	assert.equal(d.canSubmit(), false);
-	await d.view.submit();
-	await d.settle();
-	assert.equal(d.calls.save.length, 0);
-	assert.match(d.el.textContent, /Enter a folder/);
-});
-
-test('dialog: Add rule saves the rules with the new rule, against the hash read', async () => {
-	const d = dialog();
-	d.view.load(data());
-	await d.settle();
-	d.type(d.$('#mf-dialog-domain'), ' Example.com ');
-	d.type(d.$('#mf-dialog-folder'), 'News/Daily');
-	await d.settle();
+	await d.open(data({ folder: 'Shopping.Shop' }));
 	await d.view.submit();
 	await d.settle();
 	assert.equal(d.calls.save.length, 1);
 	assert.equal(d.calls.save[0].hash, 'h1');
-	assert.ok(d.calls.save[0].text.startsWith(fixture.replace(/\n$/, '')));
-	assert.ok(d.calls.save[0].text.endsWith('\n\nif (/^From:.*@Example\\.com/)\n{\n  to "Maildir/.News.Daily"\n}\n'));
+	const shop = 'to "Maildir/.Shopping.Shop"\n}';
+	assert.equal(d.calls.save[0].text, fixture.replace(shop, shop + '\n\nif (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Shopping.Shop"\n}'));
 	assert.equal(d.calls.create.length, 0, 'the folder exists');
 	assert.equal(d.calls.done, 1);
 });
 
-test('dialog: a folder that does not exist is created before saving', async () => {
+test('dialog: several conditions, joined by all or any', async () => {
 	const d = dialog();
-	d.view.load(data());
+	await d.open(data({ folder: 'Junk', headers: headers({ listId: 'L <list.example.org>' }) }));
+	assert.equal(d.$('#mf-dialog-listId').checked, true);
+	assert.equal(d.$('#mf-dialog-from').checked, false);
+	// Choosing what to match ticks the condition.
+	d.choose(d.$('.mf-dialog-condition-from select'), '0');
 	await d.settle();
+	assert.equal(d.$('#mf-dialog-from').checked, true);
+	assert.equal(d.words(), 'From address is news@mail.example.com and List-Id contains <list.example.org> → Move to Junk');
+	d.choose(d.$('.mf-dialog-op'), 'or');
+	d.tick('sentTo');
+	await d.settle();
+	await d.view.submit();
+	await d.settle();
+	assert.match(d.calls.save[0].text,
+		/if \(\/\^From:\.\*news@mail\\\.example\\\.com\/ \|\| hasaddr\("me@example\.org"\) \|\| \/\^List-Id:\.\*<list\\\.example\\\.org>\/\)/);
+});
+
+test('dialog: the subject, and an encoded one', async () => {
+	const d = dialog();
+	await d.open(data({ folder: 'Junk' }));
+	d.tick('from', false);
+	d.type(d.$('.mf-dialog-subject'), 'Weekly digest');
+	await d.settle();
+	assert.equal(d.$('#mf-dialog-subject').checked, true, 'typing ticks it');
+	assert.equal(d.words(), 'Subject contains Weekly digest → Move to Junk');
+
+	const e = dialog();
+	await e.open(data({ folder: 'Junk', headers: headers({ subject: '=?UTF-8?Q?Caf=C3=A9?=' }) }));
+	assert.equal(e.$('#mf-dialog-subject').disabled, true);
+	assert.match(e.$('.mf-dialog-condition-subject').textContent, /encoded/);
+});
+
+test('dialog: nothing ticked', async () => {
+	const d = dialog();
+	await d.open(data({ folder: 'Junk' }));
+	d.tick('from', false);
+	await d.settle();
+	assert.equal(d.canSubmit(), false);
+	assert.equal(d.words(), null);
+	await d.view.submit();
+	await d.settle();
+	assert.match(d.el.textContent, /Tick at least one condition/);
+	assert.equal(d.calls.save.length, 0);
+});
+
+test('dialog: the section follows the folder until chosen', async () => {
+	const d = dialog();
+	await d.open(data());
+	assert.equal(d.$('#mf-dialog-folder').value, '', 'a message in the inbox suggests no folder');
+	assert.equal(d.canSubmit(), false);
+	d.type(d.$('#mf-dialog-folder'), 'News/Weekly');
+	await d.settle();
+	assert.equal(d.section().value, '3');
+	assert.match(d.$('.mf-dialog-section-note').textContent, /related folders/);
+	d.type(d.$('#mf-dialog-folder'), 'Office/Work');
+	await d.settle();
+	assert.equal(d.section().value, '5');
+	assert.match(d.$('.mf-dialog-section-note').textContent, /heading matches/);
+	d.choose(d.section(), '1');
+	d.type(d.$('#mf-dialog-folder'), 'News/Weekly');
+	await d.settle();
+	assert.equal(d.section().value, '1', 'kept once chosen');
+	assert.equal(d.$('.mf-dialog-section-note'), null);
+});
+
+test('dialog: no section matches: a new section named after the folder, and the folder created', async () => {
+	const d = dialog();
+	await d.open(data());
 	d.type(d.$('#mf-dialog-folder'), 'Hobbies/Café');
 	await d.settle();
+	assert.equal(d.section().value, 'new');
+	assert.equal(d.$('.mf-dialog-section-name').value, 'Hobbies');
+	assert.match(d.$('.mf-dialog-section-note').textContent, /No section matches/);
 	assert.match(d.el.textContent, /no folder “Hobbies\/Café” yet/);
+	d.type(d.$('.mf-dialog-section-name'), 'Pastimes');
+	await d.settle();
 	await d.view.submit();
 	await d.settle();
 	assert.deepEqual(d.calls.create, ['Hobbies.Caf&AOk-']);
-	assert.match(d.calls.save[0].text, /to "Maildir\/\.Hobbies\.Caf&AOk-"\n\}\n$/);
+	assert.ok(d.calls.save[0].text.endsWith('\n\n# Pastimes\n\nif (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Hobbies.Caf&AOk-"\n}\n'));
 });
 
-test('dialog: invalid input is reported and nothing is saved', async () => {
+test('dialog: a new section needs a name', async () => {
 	const d = dialog();
-	d.view.load(data({ folder: 'Junk' }));
+	await d.open(data({ folder: 'Junk' }));
+	d.choose(d.section(), 'new');
 	await d.settle();
-	d.type(d.$('#mf-dialog-domain'), 'not a domain');
+	d.type(d.$('.mf-dialog-section-name'), ' ');
 	await d.settle();
 	assert.equal(d.canSubmit(), false);
 	await d.view.submit();
 	await d.settle();
-	assert.match(d.el.textContent, /Enter a domain/);
-	assert.equal(d.$('#mf-dialog-domain').getAttribute('aria-invalid'), 'true');
-	assert.equal(d.calls.save.length, 0);
+	assert.match(d.el.textContent, /Enter a name for the new section/);
 });
 
 test('dialog: if the rules changed, they are reloaded and the input kept', async () => {
 	const d = dialog();
-	d.view.load(data({ folder: 'Junk' }));
-	await d.settle();
-	d.type(d.$('#mf-dialog-domain'), 'spam.example');
+	await d.open(data({ folder: 'Junk' }));
+	d.choose(d.section(), '3');
+	d.choose(d.$('.mf-dialog-condition-from select'), '3'); // domain or subdomain of example.com
 	const e = new d.window.Error('Your rules were changed somewhere else.');
 	e.conflict = true;
 	d.host.saveResult = () => Promise.reject(e);
@@ -169,20 +391,20 @@ test('dialog: if the rules changed, they are reloaded and the input kept', async
 	assert.equal(d.calls.reload, 1);
 	assert.equal(d.calls.done, 0);
 	assert.match(d.el.textContent, /changed somewhere else/);
-	assert.equal(d.$('#mf-dialog-domain').value, 'spam.example');
+	assert.equal(d.$('.mf-dialog-condition-from select').value, '3');
+	assert.equal(d.section().value, 'new', 'the section is chosen again');
 
 	d.host.saveResult = () => Promise.resolve({ hash: 'h10' });
 	await d.view.submit();
 	await d.settle();
 	assert.equal(d.calls.save[1].hash, 'h9');
-	assert.equal(d.calls.save[1].text, '# Fresh\n\nif (/^From:.*@spam\\.example/)\n{\n  to "Maildir/.Junk"\n}\n');
+	assert.equal(d.calls.save[1].text, '# Fresh\n\n# Junk\n\nif (/^From:.*@(.*\\.)?example\\.com/)\n{\n  to "Maildir/.Junk"\n}\n');
 	assert.equal(d.calls.done, 1);
 });
 
 test('dialog: other save errors are shown', async () => {
 	const d = dialog();
-	d.view.load(data({ folder: 'Junk' }));
-	await d.settle();
+	await d.open(data({ folder: 'Junk' }));
 	d.host.saveResult = () => Promise.reject(new d.window.Error('Not saved: maildrop rejected the rules.'));
 	await d.view.submit();
 	await d.settle();
@@ -191,13 +413,26 @@ test('dialog: other save errors are shown', async () => {
 	assert.equal(d.canSubmit(), true, 'can try again');
 });
 
-test('dialog: rules it cannot read point to the rules page', async () => {
+test('dialog: Open in rules editor hands over the rule and the placed text', async () => {
 	const d = dialog();
-	d.view.load(data({ rules: 'xfilter "reformail -A x"\n' }));
-	await d.settle();
-	assert.match(d.el.textContent, /can't read your rules/);
-	assert.equal(d.$('a').getAttribute('href'), '/rules');
+	await d.open(data({ folder: 'Shopping.Shop' }));
+	d.$('.mf-dialog-open-rules').click();
+	const [h] = d.calls.handoff;
+	assert.equal(h.rule, 'if (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Shopping.Shop"\n}');
+	assert.equal(h.hash, 'h1');
+	assert.equal(h.text, addRule(fixture, fromDomain('mail.example.com'), toFolder('Shopping.Shop'), { section: 4 }).text);
+	assert.ok(h.text.slice(h.offset).startsWith(h.rule));
+	assert.equal(d.calls.save.length, 0);
+});
+
+test('dialog: rules it cannot read: no Add rule, but Open in rules editor works', async () => {
+	const d = dialog();
+	await d.open(data({ folder: 'Junk', rules: 'xfilter "reformail -A x"\n' }));
+	assert.match(d.$('.mf-dialog-unsupported').textContent, /can't place rules in your file/);
+	assert.equal(d.section(), null);
 	assert.equal(d.canSubmit(), false);
+	d.$('.mf-dialog-open-rules').click();
+	assert.deepEqual(d.calls.handoff, [{ rule: 'if (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Junk"\n}' }]);
 });
 
 test('dialog: a load error is shown', async () => {
@@ -211,13 +446,14 @@ test('dialog: a load error is shown', async () => {
 
 // A stand-in for rcmail and the jQuery UI dialog it opens.
 function mail(env = {}) {
-	const dom = new JSDOM('<body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
+	const dom = new JSDOM('<body></body>', { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://mail.example/' });
 	const { window } = dom;
 	window.eval(bundle);
 	const commands = {};
 	const handlers = {};
 	const listHandlers = {};
 	const requests = [];
+	const visited = [];
 	let selection = null;
 	let dialog = null;
 	const on = (map) => (name, fn) => { (map[name] = map[name] || []).push(fn); };
@@ -236,6 +472,7 @@ function mail(env = {}) {
 		get_message_mailbox: () => 'Lists',
 		http_get: (action, params) => { requests.push({ action, params, method: 'GET' }); },
 		http_post: (action, params) => { requests.push({ action, params, method: 'POST' }); },
+		location_href: (url) => visited.push(url),
 		show_popup_dialog: (body, title, buttons, options) => {
 			window.document.body.appendChild(body);
 			const add = window.document.createElement('button');
@@ -252,10 +489,10 @@ function mail(env = {}) {
 	};
 	window.eval(mailjs);
 	fire('init');
-	const settle = () => new Promise((r) => window.setTimeout(r, 25)); // a frame: Preact runs effects after one
+	const settle = () => new Promise((r) => window.setTimeout(r, 25));
 	const cmd = () => commands['plugin.mailfilter.createrule'];
 	return {
-		window, cmd, requests, fire, settle,
+		window, cmd, requests, visited, fire, settle,
 		dialog: () => dialog,
 		select: (uid) => { selection = uid; (listHandlers.select || []).forEach((fn) => fn()); },
 	};
@@ -270,7 +507,7 @@ test('mail.js: the button is enabled with one message selected', () => {
 	assert.equal(m.cmd().enabled, false);
 });
 
-test('mail.js: in the message view, the button is for that message', async () => {
+test('mail.js: in the message view, the button is for that message', () => {
 	const m = mail({ action: 'show', uid: '7', mailbox: 'Work' });
 	assert.equal(m.cmd().enabled, true);
 	m.cmd().fn();
@@ -287,14 +524,13 @@ test('mail.js: open, load, add a rule, close', async () => {
 
 	m.fire('plugin.mailfilter_message', data({ folder: 'Shopping.Shop' }));
 	await m.settle();
-	await m.settle();
 	assert.equal(m.dialog().add.disabled, false);
 	m.dialog().buttons[0].click();
 	await m.settle();
 	assert.equal(m.requests[1].action, 'plugin.mailfilter.addrule');
 	assert.equal(m.requests[1].method, 'POST');
 	assert.equal(m.requests[1].params._hash, 'h1');
-	assert.match(m.requests[1].params._rules, /to "Maildir\/\.Shopping\.Shop"\n\}\n$/);
+	assert.match(m.requests[1].params._rules, /mail\\\.example\\\.com\/\)\n\{\n {2}to "Maildir\/\.Shopping\.Shop"/);
 
 	m.fire('plugin.mailfilter_saved', { hash: 'h2' });
 	await m.settle();
@@ -317,7 +553,6 @@ test('mail.js: a missing folder is created through the server first', async () =
 	assert.deepEqual(plain(m.requests[1]), { action: 'plugin.mailfilter.createfolder', params: { _folder: 'Brand New' }, method: 'POST' });
 	m.fire('plugin.mailfilter_folders', { folders: [...FOLDERS, 'Brand New'] });
 	await m.settle();
-	await m.settle();
 	assert.equal(m.requests[2].action, 'plugin.mailfilter.addrule');
 });
 
@@ -334,9 +569,22 @@ test('mail.js: a conflict reloads the rules', async () => {
 	assert.equal(m.requests[2].action, 'plugin.mailfilter.message', 'asked for the rules again');
 	m.fire('plugin.mailfilter_message', data({ folder: 'Junk', hash: 'h5' }));
 	await m.settle();
-	await m.settle();
 	assert.match(m.dialog().body.textContent, /changed somewhere else/);
 	assert.equal(m.dialog().closed, false);
+});
+
+test('mail.js: Open in rules editor stores the rule and goes to the rules page', async () => {
+	const m = mail();
+	m.select('42');
+	m.cmd().fn();
+	m.fire('plugin.mailfilter_message', data({ folder: 'Junk' }));
+	await m.settle();
+	m.dialog().body.querySelector('.mf-dialog-open-rules').click();
+	const stored = JSON.parse(m.window.sessionStorage.getItem('mailfilter.pendingRule'));
+	assert.match(stored.rule, /to "Maildir\/\.Junk"/);
+	assert.equal(stored.hash, 'h1');
+	assert.deepEqual(m.visited, ['/rules']);
+	assert.equal(m.dialog().closed, true);
 });
 
 test('mail.js: an error loading the message is shown in the dialog', async () => {
@@ -344,7 +592,6 @@ test('mail.js: an error loading the message is shown in the dialog', async () =>
 	m.select('42');
 	m.cmd().fn();
 	m.fire('plugin.mailfilter_message_error', { message: 'Could not read this message.' });
-	await m.settle();
 	await m.settle();
 	assert.match(m.dialog().body.textContent, /Could not read this message/);
 });
@@ -355,4 +602,70 @@ test('mail.js: only one dialog at a time', () => {
 	m.cmd().fn();
 	m.cmd().fn();
 	assert.equal(m.requests.length, 1);
+});
+
+// --- The rules page picking up a handed-over rule (client.js) --------------------
+
+function rulesPage(text, hash, pending, { withEditor = true } = {}) {
+	const dom = new JSDOM('<form id="mailfilter-form"><textarea id="mailfilter-rules"></textarea>'
+		+ `<input type="hidden" name="_hash" value="${hash}"></form>`,
+	{ runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://mail.example/rules' });
+	const { window } = dom;
+	window.Range.prototype.getClientRects = () => [];
+	window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 });
+	if (withEditor) window.eval(editorBundle);
+	const doc = window.document;
+	doc.getElementById('mailfilter-rules').value = text;
+	if (pending) window.sessionStorage.setItem('mailfilter.pendingRule', JSON.stringify(pending));
+	const commands = {};
+	const handlers = {};
+	const messages = [];
+	window.rcmail = {
+		env: { action: 'plugin.mailfilter.rules' },
+		gui_objects: { mailfilterform: doc.getElementById('mailfilter-form'), mailfilterrules: doc.getElementById('mailfilter-rules') },
+		addEventListener: (name, fn) => { handlers[name] = fn; },
+		register_command: (name, fn, enabled) => { commands[name] = { fn, enabled }; },
+		enable_command: (...args) => {
+			const enabled = args.pop();
+			for (const name of args) commands[name] = { ...commands[name], enabled };
+		},
+		display_message: (t, type) => messages.push([t, type]),
+		gettext: (s) => s,
+		set_busy: () => {},
+		goto_url: () => {},
+	};
+	window.eval(clientjs);
+	handlers.init();
+	const code = () => {
+		const cm = doc.querySelector('.cm-content');
+		return cm ? [...doc.querySelectorAll('.cm-line')].map((l) => l.textContent).join('\n') : doc.getElementById('mailfilter-rules').value;
+	};
+	return { window, doc, commands, messages, code, textarea: doc.getElementById('mailfilter-rules') };
+}
+
+test('rules page: a handed-over rule goes where the dialog placed it, unsaved', () => {
+	const added = addRule(fixture, fromDomain('x.example'), toFolder('Shopping.X'), { section: 4 });
+	const p = rulesPage(fixture, 'h1', { rule: 'if (/x/)\n{\n  exit\n}', text: added.text, offset: added.offset, hash: 'h1' });
+	assert.equal(p.textarea.value, added.text);
+	assert.equal(p.commands['plugin.mailfilter.save'].enabled, true, 'unsaved');
+	assert.deepEqual(p.messages, [['mailfilter.ruleplaced', 'notice']]);
+	assert.equal(p.window.sessionStorage.getItem('mailfilter.pendingRule'), null, 'used once');
+	assert.equal(p.doc.querySelector('.mailfilter-tab[aria-selected=true]').textContent.trim(), 'Code', 'shown in the code');
+});
+
+test('rules page: if the file changed, the rule goes at the end', () => {
+	const p = rulesPage('# Mine\n\n\n', 'h2', { rule: '# New\n\nif (/x/)\n{\n  exit\n}', text: 'stale', offset: 3, hash: 'h1' });
+	assert.equal(p.textarea.value, '# Mine\n\n# New\n\nif (/x/)\n{\n  exit\n}\n');
+});
+
+test('rules page: without the editor, the textarea gets the rule', () => {
+	const p = rulesPage('', 'h1', { rule: 'if (/x/)\n{\n  exit\n}' }, { withEditor: false });
+	assert.equal(p.textarea.value, 'if (/x/)\n{\n  exit\n}\n');
+	assert.equal(p.commands['plugin.mailfilter.save'].enabled, true);
+});
+
+test('rules page: nothing handed over, nothing changed', () => {
+	const p = rulesPage(fixture, 'h1', null);
+	assert.equal(p.textarea.value, fixture);
+	assert.deepEqual(p.messages, []);
 });

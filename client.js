@@ -66,6 +66,37 @@ rcmail.addEventListener('init', function () {
 		});
 	}
 
+	// A rule from the mail view's "Create rule" dialog (Open in rules
+	// editor), added as an unsaved change: where the dialog placed it if
+	// the file hasn't changed since, else at the end.
+	var pending = null;
+	try {
+		pending = JSON.parse(window.sessionStorage.getItem('mailfilter.pendingRule') || 'null');
+		window.sessionStorage.removeItem('mailfilter.pendingRule');
+	} catch (e) {
+		pending = null;
+	}
+	if (pending && typeof pending.rule === 'string' && form && textarea) {
+		var current = editor ? editor.view.state.doc.toString() : textarea.value;
+		var hash = form.elements._hash ? form.elements._hash.value : null;
+		var text, offset;
+		if (typeof pending.text === 'string' && pending.hash && pending.hash === hash) {
+			text = pending.text;
+			offset = pending.offset;
+		} else {
+			var kept = current.replace(/\s+$/, '');
+			text = (kept ? kept + '\n\n' : '') + pending.rule + '\n';
+			offset = kept ? kept.length + 2 : 0;
+		}
+		if (editor) {
+			editor.replaceText(text, offset);
+		} else {
+			textarea.value = text;
+			setDirty(true);
+		}
+		rcmail.display_message(rcmail.gettext('mailfilter.ruleplaced'), 'notice');
+	}
+
 	rcmail.register_command('plugin.mailfilter.save', function () {
 		if (!form) {
 			return;

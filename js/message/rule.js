@@ -1,7 +1,9 @@
-// Building a rule from a message, and adding it to the rules: the logic of
-// the "Create rule" dialog, kept apart from the view for testing.
+// Building a rule from a message: the conditions on offer (from its
+// headers), and the rule's text. The logic of the "Create rule" dialog,
+// kept apart from the view for testing.
 
-import { readVisual, insertItem, printVisual } from '../visual/model.js';
+import { testProblem, conditionText, actionText } from '../visual/model.js';
+import { MATCH_LABELS, testParts, actionParts, joinWord } from '../visual/labels.js';
 
 /** The domain of an email address, lower-cased ('' if there is none). */
 export function domainOf(address) {
@@ -10,26 +12,133 @@ export function domainOf(address) {
 }
 
 /**
- * The folder to suggest, as typed in the folder field: the message's own
- * folder ('' is the inbox, null unknown) unless that is the inbox, where
- * new mail lands anyway.
+ * The folder to suggest: the message's own folder ('' is the inbox, null
+ * unknown) unless that is the inbox, where new mail lands anyway.
  */
 export function suggestedFolder(folder) {
 	return folder ? folder : null;
 }
 
+// Second-level labels under country codes that are registries, not
+// organisations ("co.uk", "com.au"): never offered as a domain to match.
+const REGISTRY_LABELS = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu', 'ltd', 'plc', 'me', 'ne', 'or', 'gv', 'nhs', 'sch']);
+
+function isRegistry(domain) {
+	const labels = domain.split('.');
+	return labels.length === 2 && labels[1].length === 2 && REGISTRY_LABELS.has(labels[0]);
+}
+
+/** A domain and the domains above it, most specific first ("a.b.com" -> ["a.b.com", "b.com"]). */
+export function domainAndParents(domain) {
+	const labels = domain.split('.');
+	const out = [];
+	for (let i = 0; i <= labels.length - 2; i++) {
+		const d = labels.slice(i).join('.');
+		if (!isRegistry(d)) out.push(d);
+	}
+	return out;
+}
+
+const valid = (test) => !testProblem(test);
+const header = (name, match, value) => ({ type: 'header', header: name, match, value, negate: false });
+
+// The matches offered for an address header: the address, its domain, and
+// "domain or subdomain of" the domain and each domain above it.
+function addressOptions(name, address) {
+	const options = [];
+	const add = (test) => {
+		if (valid(test)) options.push({ label: `${MATCH_LABELS[test.match]} ${test.value}`, test });
+	};
+	add(header(name, 'address', address));
+	const domain = domainOf(address);
+	if (domain) {
+		add(header(name, 'domain', domain));
+		for (const d of domainAndParents(domain)) add(header(name, 'domainOrSub', d));
+	}
+	return options;
+}
+
+const sameAddress = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
 /**
- * The rules with a new rule (condition, and one action) added, as text.
- * Everything else is kept exactly as it was. Throws if the visual editor
- * can't read the rules (the error says why).
+ * The conditions the dialog offers for a message, as rows: [{ key, label,
+ * options: [{ label, test }], choice (index of the option chosen at first),
+ * ticked (at first) }]. The subject row has `subject` (the text to start
+ * with) instead of options, and `unavailable` (why) if it can't be used.
  */
-export function addRule(text, condition, action) {
-	const r = readVisual(text);
-	if (!r.ok) throw new Error(r.reason);
-	insertItem(r.doc, null, r.doc.items.length, {
-		kind: 'rule',
-		condition,
-		children: [{ kind: 'action', action }],
-	});
-	return printVisual(r.doc);
+export function suggestions(headers) {
+	const rows = [];
+	const from = headers.from[0] && headers.from[0].address.toLowerCase();
+
+	if (from) {
+		const options = addressOptions('From', from);
+		const domain = options.findIndex((o) => o.test.match === 'domain');
+		if (options.length) rows.push({ key: 'from', label: 'From', options, choice: Math.max(domain, 0) });
+	}
+
+	// Every To and Cc address, not only the user's own: forwarding services
+	// (such as Apple's Hide My Email) give each sender its own address.
+	const sentTo = [];
+	for (const a of [...headers.to, ...headers.cc]) {
+		const address = a.address.toLowerCase();
+		const test = { type: 'sentTo', address, negate: false };
+		if (valid(test) && !sentTo.some((o) => o.test.address === address)) sentTo.push({ label: address, test });
+	}
+	if (sentTo.length) {
+		const notFrom = sentTo.findIndex((o) => !sameAddress(o.test.address, from));
+		rows.push({ key: 'sentTo', label: 'Sent to', options: sentTo, choice: Math.max(notFrom, 0) });
+	}
+
+	// The list's identifier: "Name <list.example.org>" -> "<list.example.org>".
+	const listId = headers.listId.trim();
+	if (listId) {
+		const m = /<[^<>\s]+>/.exec(listId);
+		const value = m ? m[0] : listId;
+		const test = header('List-Id', 'contains', value);
+		if (valid(test)) rows.push({ key: 'listId', label: 'Mailing list', options: [{ label: `is ${value.replace(/^<|>$/g, '')}`, test }], choice: 0 });
+	}
+
+	// Reply-To and Sender, when they say something From doesn't (common
+	// with bulk-mail services).
+	for (const [key, label, name, list] of [['replyTo', 'Reply-To', 'Reply-To', headers.replyTo], ['sender', 'Sender', 'Sender', headers.sender]]) {
+		const address = list[0] && list[0].address.toLowerCase();
+		if (address && !sameAddress(address, from)) {
+			const options = addressOptions(name, address);
+			if (options.length) rows.push({ key, label, options, choice: 0 });
+		}
+	}
+
+	// maildrop matches the raw header, so an encoded subject
+	// ("=?UTF-8?B?...?=") can't be matched as the text it shows.
+	const subject = headers.subject.trim();
+	if (subject) {
+		const encoded = /=\?[^?]+\?[bqBQ]\?/.test(subject) || /[^\x20-\x7e]/.test(subject);
+		rows.push({
+			key: 'subject', label: 'Subject contains', subject: encoded ? '' : subject, choice: 0,
+			unavailable: encoded ? "This message's subject is encoded, so maildrop can't match it as text." : null,
+		});
+	}
+
+	// Tick the most telling condition: the mailing list, else the sender.
+	const first = rows.find((r) => r.key === 'listId') || rows.find((r) => r.key === 'from') || rows.find((r) => r.key === 'sentTo');
+	for (const r of rows) r.ticked = r === first;
+	return rows;
+}
+
+/** The test a row stands for, given the option chosen or the subject text. */
+export function rowTest(row, choice, subject) {
+	if (row.key === 'subject') return header('Subject', 'contains', subject.trim());
+	return row.options[choice].test;
+}
+
+/** The rule as text: "if (...)\n{\n  to ...\n}". */
+export function ruleText(condition, action) {
+	return `if (${conditionText(condition)})\n{\n  ${actionText(action)}\n}`;
+}
+
+/** The rule in words: "From domain is example.com and Sent to a@b.com → Move to Shopping › Offers". */
+export function ruleWords(condition, action) {
+	const tests = condition.tests.map((t) => testParts(t).map((p) => p.text).join(' ')).join(` ${joinWord(condition)} `);
+	const a = actionParts(action);
+	return `${tests} → ${a.verb}${a.target ? ' ' + a.target : ''}`;
 }

@@ -9,7 +9,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | --- | --- |
 | `mailfilter.php` | The plugin. |
 | `mail.js` | Mail-view script: the "Create rule" toolbar button, its dialog, and the dialog's requests to the server. |
-| `js/message/` | The "Create rule" dialog's content (`dialog.jsx`) and logic (`rule.js`), built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
+| `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), and choosing and placing the section (`sections.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
 | `lib/MessageHeaders.php` | Splits a message's raw headers into fields, as maildrop sees them (used by the dialog). |
 | `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); the "unsaved changes" warning on leaving; creating folders. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
@@ -81,7 +81,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
-| `message.test.mjs` | The "Create rule" dialog: adding the rule to the text, the form, folder creation, a file changed elsewhere, and `mail.js` against a stand-in `rcmail`. |
+| `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
 
 **What the tests can't check.** jsdom has no layout and can't perform drag
 gestures. So the tests either supply the measurements a browser would report
@@ -127,7 +127,7 @@ npm run build                  # writes editor.min.js and message.min.js
 
 Commit both bundles with any change to `js/`. `editor.min.js` is about
 470 KB (about 150 KB gzipped), mostly CodeMirror's own code.
-`message.min.js`, loaded on mail pages, is about 50 KB: it has no
+`message.min.js`, loaded on mail pages, is about 60 KB: it has no
 CodeMirror or SortableJS.
 
 Drag and drop uses SortableJS. SortableJS moves page elements itself, and
@@ -208,10 +208,33 @@ posts the whole new file with that hash (`plugin.mailfilter.addrule`).
 - **Headers are passed as maildrop sees them.** Values stay encoded
   (`=?UTF-8?…?=`), because maildrop matches the raw text. Addresses are also
   decoded, for showing and for address rules.
+- **Conditions offered** (`suggestions()` in `rule.js`): the From address,
+  its domain, or "domain or subdomain of" that domain or any domain above it
+  (registries like `co.uk` are left out); every To and Cc address as "Sent
+  to" (`hasaddr`), not only the user's own, because relay services such as
+  Apple's Hide My Email give each sender its own address; the List-Id;
+  Reply-To and Sender when they differ from From; and Subject contains, only
+  if the raw subject is plain ASCII. The List-Id is ticked if there is one,
+  otherwise the From domain.
+- **The section** follows the folder until you choose one
+  (`matchSection()` in `sections.js`). It's the first of: a section that
+  already delivers to that folder; a section delivering to the closest
+  related folder (most leading path parts in common); a section whose
+  heading matches part of the folder's path (the same, a word in common, or
+  a close spelling). Otherwise it's a **new section** named after the
+  folder's top level, added at the end of the file. On a real 820-rule file,
+  existing folders went to their own section 506 times out of 507, and a
+  new subfolder to its siblings' section 483 times out of 502. All 19 misses
+  were folder trees spread over several sections.
+- **Within the section**, the rule goes after the last rule for the same
+  folder, else for the closest related folder, else at the end.
+- **Open in rules editor** goes to the rules page with the rule in
+  `sessionStorage` (not the URL). `client.js` adds it as an unsaved change
+  and shows it in the Code tab: where the dialog placed it if the file's hash
+  is unchanged, otherwise at the end. This is also the way to add a rule
+  from a message when the visual editor can't read the file.
 - **Folders that don't exist are created** before the rule is saved, through
   the same `plugin.mailfilter.createfolder` action as the rules page.
-- A file the visual editor can't read can't have rules added this way; the
-  dialog links to the rules page instead.
 
 ## Another maildrop version
 

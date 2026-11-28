@@ -11,7 +11,10 @@ window.MailfilterMessage = {
 	 *     rules changed since they were read),
 	 *   reload() -> Promise of fresh data,
 	 *   createFolder(name) -> Promise (resolves once setFolders has run),
-	 *   setCanSubmit(bool), done(), rulesUrl }
+	 *   openRules({ rule, text?, offset?, hash? }): go to the rules page and
+	 *     add the rule there (rule: its text; text: the whole file with it
+	 *     added, valid if the file's hash is still hash),
+	 *   setCanSubmit(bool), done() }
 	 */
 	open(el, host) {
 		setFolderCreator(host.createFolder);

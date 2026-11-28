@@ -20,8 +20,9 @@ The rules page has two tabs:
   you type.
 
 In the mail view, a **Create rule** button opens a dialog that adds a rule
-for mail like the selected message: for example, "mail from this sender's
-domain goes to this folder".
+for mail like the selected message. It offers conditions from the message's
+headers (sender, domain, mailing list, the address it was sent to, subject),
+and puts the rule in the section of your rules that best fits its folder.
 
 Changes are checked before they are saved. The server checks again on save,
 then has maildrop itself check the new file before it replaces the old one. A

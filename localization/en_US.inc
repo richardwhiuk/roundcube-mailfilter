@@ -28,3 +28,4 @@ $messages['ruleadded'] = 'Rule added.';
 $messages['messagefailed'] = 'Could not read this message.';
 $messages['notutf8'] = 'Your rules contain text that is not UTF-8, so they can only be edited in Settings.';
 $messages['noresponse'] = 'The server did not respond. Please try again.';
+$messages['ruleplaced'] = 'The rule from the message has been added, but not saved yet. Check it, then press Save.';
