@@ -81,3 +81,201 @@ html.dark-mode .mailfilter-editor .mf-invalid { color: #ff7b72; text-decoration-
 	color: #cf222e;
 }
 html.dark-mode #mailfilter-problems { color: #ff7b72; }
+
+/* ---- Visual / Code tabs ---- */
+
+.mailfilter-tabs {
+	display: flex;
+	gap: 2px;
+	border-bottom: 1px solid #ccc;
+	margin-bottom: 0;
+}
+
+.mailfilter-tab {
+	appearance: none;
+	background: transparent;
+	border: 1px solid transparent;
+	border-bottom: none;
+	border-radius: 4px 4px 0 0;
+	padding: .45em 1.1em;
+	margin-bottom: -1px;
+	font: inherit;
+	color: #555;
+	cursor: pointer;
+}
+.mailfilter-tab:hover { color: #222; background: #f3f5f7; }
+.mailfilter-tab[aria-selected="true"] {
+	background: #fff;
+	color: #222;
+	border-color: #ccc;
+	border-bottom: 1px solid #fff;
+	font-weight: 600;
+}
+.mailfilter-tab:focus-visible { outline: 2px solid #37beff; outline-offset: -2px; }
+.mailfilter-tab-unavailable { color: #999; font-style: italic; }
+
+.mailfilter-panel .mailfilter-editor { border-top-left-radius: 0; }
+
+/* ---- Visual view ---- */
+
+.mf-visual {
+	height: 65vh;
+	min-height: 20em;
+	display: flex;
+	flex-direction: column;
+	border: 1px solid #ccc;
+	border-top: none;
+	background: #fff;
+	color: #222;
+	text-align: left;
+}
+
+.mf-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .5em;
+	padding: .6em;
+	border-bottom: 1px solid #e3e5e8;
+	background: #f8f9fa;
+}
+.mf-toolbar .mf-filter { flex: 1 1 14em; max-width: 24em; width: auto; }
+.mf-toolbar .button, .mf-toolbar .btn { margin: 0; }
+.mf-summary { color: #6e7781; font-size: 90%; margin-left: auto; }
+
+.mf-sections { flex: 1; overflow: auto; padding: .4em .6em 1em; }
+
+.mf-section { margin: 0 0 .25em; }
+.mf-section-heading {
+	display: flex;
+	align-items: center;
+	margin: 0;
+	font-size: 100%;
+	font-weight: normal;
+	border-radius: 4px;
+}
+.mf-section-heading:hover { background: #f3f5f7; }
+.mf-section-toggle {
+	appearance: none;
+	flex: 1;
+	display: flex;
+	align-items: baseline;
+	gap: .5em;
+	background: none;
+	border: none;
+	padding: .5em .4em;
+	font: inherit;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.mf-section-title { font-weight: 600; display: flex; flex-direction: column; }
+.mf-section-line + .mf-section-line { font-weight: normal; color: #555; }
+.mf-count { color: #6e7781; font-size: 85%; white-space: nowrap; }
+
+.mf-chevron { display: inline-block; width: 1em; color: #6e7781; transition: transform .1s; }
+.mf-chevron.mf-open { transform: rotate(90deg); }
+
+.mf-items { list-style: none; margin: 0 0 .4em 1.4em; padding: 0; }
+.mf-children { margin-left: 1.6em; border-left: 2px solid #e3e5e8; padding-left: .5em; }
+
+.mf-rule, .mf-action-row, .mf-comment-row { margin: 3px 0; }
+
+.mf-rule-row, .mf-action-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: .35em;
+	padding: .35em .5em;
+	border: 1px solid #e3e5e8;
+	border-radius: 4px;
+	background: #fff;
+}
+.mf-rule-row:hover { border-color: #b8c4cc; }
+.mf-action-row { border-style: dashed; }
+
+.mf-toggle {
+	appearance: none;
+	background: none;
+	border: none;
+	padding: 0;
+	font: inherit;
+	cursor: pointer;
+	color: inherit;
+}
+.mf-spacer { display: inline-block; width: 1em; }
+
+.mf-if { color: #8b2fc9; font-weight: 600; }
+.mf-not { color: #cf222e; font-weight: 600; }
+.mf-field { font-weight: 600; }
+.mf-match, .mf-join { color: #6e7781; }
+.mf-value { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 92%; }
+.mf-pattern {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 92%;
+	color: #a3156d;
+	background: #fbf0f6;
+	padding: 0 .3em;
+	border-radius: 3px;
+}
+.mf-condition { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+.mf-action-chip {
+	white-space: nowrap;
+	padding: .1em .55em;
+	border-radius: 1em;
+	font-size: 92%;
+	background: #e8f1f8;
+	color: #0b4f7a;
+}
+.mf-action-discard { background: #fdecec; color: #a40e26; }
+.mf-action-forward { background: #eef6e9; color: #2c6a12; }
+.mf-otherwise { color: #6e7781; font-style: italic; }
+.mf-hidden-count { color: #6e7781; font-size: 85%; }
+
+.mf-comment-row { color: #6e7781; font-style: italic; padding: .1em .5em; }
+.mf-comment-row::before { content: "# "; }
+
+.mf-show-code {
+	appearance: none;
+	background: none;
+	border: 1px solid transparent;
+	border-radius: 3px;
+	padding: 0 .35em;
+	font: 85% ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	color: #8a9099;
+	cursor: pointer;
+	visibility: hidden;
+}
+.mf-rule-row:hover .mf-show-code, .mf-section-heading:hover .mf-show-code,
+.mf-show-code:focus-visible { visibility: visible; }
+.mf-show-code:hover { border-color: #ccc; color: #222; }
+
+.mf-empty, .mf-unsupported { color: #555; padding: 1em; }
+.mf-unsupported {
+	height: 65vh;
+	min-height: 20em;
+	border: 1px solid #ccc;
+	border-top: none;
+	background: #fff;
+}
+
+/* Elastic dark mode */
+html.dark-mode .mailfilter-tabs { border-bottom-color: #3c474e; }
+html.dark-mode .mailfilter-tab { color: #a8b4b8; }
+html.dark-mode .mailfilter-tab:hover { color: #c5d1d3; background: #263038; }
+html.dark-mode .mailfilter-tab[aria-selected="true"] { background: #1f262b; color: #c5d1d3; border-color: #3c474e; border-bottom-color: #1f262b; }
+html.dark-mode .mf-visual, html.dark-mode .mf-unsupported { background: #1f262b; color: #c5d1d3; border-color: #3c474e; }
+html.dark-mode .mf-toolbar { background: #21292c; border-bottom-color: #3c474e; }
+html.dark-mode .mf-section-heading:hover { background: #263038; }
+html.dark-mode .mf-rule-row, html.dark-mode .mf-action-row { background: #232c31; border-color: #3c474e; }
+html.dark-mode .mf-rule-row:hover { border-color: #56646c; }
+html.dark-mode .mf-children { border-left-color: #3c474e; }
+html.dark-mode .mf-section-line + .mf-section-line, html.dark-mode .mf-empty, html.dark-mode .mf-unsupported { color: #a8b4b8; }
+html.dark-mode .mf-if { color: #d2a8ff; }
+html.dark-mode .mf-not { color: #ff7b72; }
+html.dark-mode .mf-pattern { color: #f2a2d4; background: #3a2733; }
+html.dark-mode .mf-action-chip { background: #1d3a4f; color: #a5d6ff; }
+html.dark-mode .mf-action-discard { background: #4a2125; color: #ffa198; }
+html.dark-mode .mf-action-forward { background: #23391c; color: #a6e3a1; }
+html.dark-mode .mf-show-code:hover { border-color: #56646c; color: #c5d1d3; }

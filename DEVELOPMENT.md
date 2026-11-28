@@ -11,7 +11,10 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `client.js` | Page script: sets up the editor and the Save command. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
 | `lib/MaildropSyntax.php` | PHP port of the checker (used when saving). |
-| `js/editor.js` | CodeMirror editor: highlighting and live errors. |
+| `js/editor.js` | The Visual/Code tabs, and the CodeMirror code editor (highlighting, live errors). |
+| `js/visual/model.js` | The visual editor's model: reads the supported subset of maildrop into sections, rules and actions, and writes it back, keeping untouched rules' text exactly. |
+| `js/visual/labels.js` | Readable descriptions of rules ("From domain is example.com"). |
+| `js/visual/view.jsx` | The visual view (Preact). |
 | `editor.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
 | `mailfilter.css` | Editor colours (light, and Elastic's dark mode). |
 | `bin/mailfilter-rules` | The sudo helper, which also runs maildrop's own check before saving. |
@@ -88,8 +91,27 @@ where they differ. Add such inputs to `tests/cases.mjs`.
 npm run build                  # writes editor.min.js
 ```
 
-Commit `editor.min.js` with any change to `js/`. The bundle is about 360 KB
-(116 KB gzipped), mostly CodeMirror's own code.
+Commit `editor.min.js` with any change to `js/`. The bundle is about 400 KB
+(about 130 KB gzipped), mostly CodeMirror's own code.
+
+## The visual editor
+
+The visual editor shows files that use only:
+
+- comments, `if (...)` rules (nested to any depth) and these actions:
+  `to "Maildir"` (inbox), `to "Maildir/.Folder"`, `to "!address"` (forward)
+  and `exit` (discard)
+- conditions built from `/pattern/` and `hasaddr(...)` tests, optionally
+  negated with `!`, and joined all by `&&` or all by `||`
+
+Anything else (`else`, `elsif`, variables, `cc`, other mailboxes, …) opens in
+the Code tab only. The Visual tab then explains why, with a link to the line.
+`readVisual()` in `js/visual/model.js` decides this.
+
+Edits made in the visual editor are written back by `printVisual()`. It
+keeps the original text of every rule you haven't touched. To test it on a
+real file, put the file at `scratch/example.mailfilter` (git ignores
+`scratch/`) and run `npm test`. The round-trip test then checks that file too.
 
 ## Another maildrop version
 

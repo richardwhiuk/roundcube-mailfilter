@@ -1,0 +1,85 @@
+# Via web UI
+# Exclude me
+
+if (/^From:.*me@example\.com/)
+{
+  to "Maildir"
+}
+
+# Definite spam  - don't even bother archiving this stuff
+
+if (/^From:.*@spam\.example/)
+{
+  exit
+}
+
+if ( hasaddr("leaked@example.com") )
+{
+  exit
+}
+
+# Filter email
+
+# News
+
+if (/^From:.*@.*\.news\.example\.com/)
+{
+  to "Maildir/.News.Daily"
+}
+
+if (/^From:.*@.*paper\.example\.co\.uk/)
+{
+  to "Maildir/.News.Paper"
+}
+
+if ( hasaddr("relay123@relay.example.com") )
+{
+  to "Maildir/.News.New York Times"
+}
+
+# Shopping
+
+if (/^From:.*@shop\.example\.com/)
+{
+  if (/^Subject:.*Beer52/)
+  {
+    to "Maildir/.Shopping.Beer 52"
+  }
+
+  to "Maildir/.Shopping.Shop"
+}
+
+if (/^From:.*@(.*\.)?wine\.example\.com/)
+{
+  to "Maildir/.Shopping.Wine"
+}
+
+if(/^From:.*@.*[Hh]otel\.example\.com/)
+{
+  to "Maildir/.Travel.Hotels"
+}
+
+if (/^List-Id: .* <list\.example\.org>/)
+{
+  to "Maildir/.Lists.Example"
+}
+
+# Work
+
+if (/^From:.*@work\.example\.com/)
+{
+  if ( ! /^From:.*boss@work\.example\.com/)
+  {
+    to "!someone@example.org"
+  }
+}
+
+if (/^Subject:.*Cron <[^@<>]+@[^@<>]+>.*/)
+{
+  to "Maildir/.Work.Cron"
+}
+
+if (/TVD_PH_BODY_ACCOUNTS_PRE/)
+{
+  to "Maildir/.Junk"
+}

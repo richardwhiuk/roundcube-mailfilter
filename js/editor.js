@@ -13,6 +13,8 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { linter, lintGutter, lintKeymap, forceLinting } from '@codemirror/lint';
 import { check, highlight } from './maildrop-syntax.js';
+import { readVisual } from './visual/model.js';
+import { mountVisual } from './visual/view.jsx';
 
 function analyse(text) {
 	return { result: check(text), spans: highlight(text) };
@@ -92,14 +94,45 @@ function diagnostics(view, serverField) {
 	return out;
 }
 
+// Builds the Visual/Code tab strip and panels (WAI-ARIA tabs pattern).
+function buildTabs() {
+	const el = (tag, attrs = {}, text) => {
+		const e = document.createElement(tag);
+		for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+		if (text) e.textContent = text;
+		return e;
+	};
+	const wrap = el('div', { class: 'mailfilter-wrap' });
+	const list = el('div', { class: 'mailfilter-tabs', role: 'tablist', 'aria-label': 'Editor view' });
+	const tabs = {};
+	const panels = {};
+	for (const [name, label] of [['visual', 'Visual'], ['code', 'Code']]) {
+		tabs[name] = el('button', {
+			type: 'button', role: 'tab', id: `mailfilter-tab-${name}`, class: 'mailfilter-tab',
+			'aria-controls': `mailfilter-panel-${name}`, 'aria-selected': 'false', tabindex: '-1',
+		}, label);
+		panels[name] = el('div', {
+			role: 'tabpanel', id: `mailfilter-panel-${name}`, class: `mailfilter-panel mailfilter-panel-${name}`,
+			'aria-labelledby': `mailfilter-tab-${name}`,
+		});
+		panels[name].hidden = true;
+		list.appendChild(tabs[name]);
+	}
+	wrap.append(list, panels.visual, panels.code);
+	return { wrap, tabs, panels };
+}
+
 /**
- * Replaces a textarea with the editor.
+ * Replaces a textarea with the editor: a Visual tab (when the rules are
+ * simple enough to show visually) and a Code tab.
  *
  * options.serverErrors: [{ line, message }] from a rejected save.
- * Returns { view, hasErrors(), focusFirstError() }.
+ * Returns { view, hasErrors(), focusFirstError(), showTab(name) }.
  */
 export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
+	const { wrap, tabs, panels } = buildTabs();
+	let docVersion = 0; // bumped on every edit, to know when to re-read
 
 	const view = new EditorView({
 		state: EditorState.create({
@@ -130,27 +163,86 @@ export function attach(textarea, options = {}) {
 					autocapitalize: 'off',
 				}),
 				EditorView.updateListener.of((u) => {
-					if (u.docChanged) textarea.value = u.state.doc.toString();
+					if (u.docChanged) {
+						textarea.value = u.state.doc.toString();
+						docVersion++;
+					}
 				}),
 			],
 		}),
 	});
 
-	textarea.parentNode.insertBefore(view.dom, textarea.nextSibling);
+	panels.code.appendChild(view.dom);
+	textarea.parentNode.insertBefore(wrap, textarea.nextSibling);
 	textarea.style.display = 'none';
 	forceLinting(view);
+
+	// Shows a position in the code editor.
+	const showCode = (offset) => {
+		showTab('code');
+		const pos = Math.max(0, Math.min(offset ?? 0, view.state.doc.length));
+		view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+		view.focus();
+	};
+
+	const visual = mountVisual(panels.visual, { showCode });
+	let visualVersion = -1;
+	let visualResult = null;
+	const refreshVisual = () => {
+		if (visualVersion === docVersion) return visualResult;
+		visualResult = readVisual(view.state.doc.toString());
+		visualVersion = docVersion;
+		visual.update(visualResult);
+		tabs.visual.classList.toggle('mailfilter-tab-unavailable', !visualResult.ok);
+		tabs.visual.title = visualResult.ok ? '' : visualResult.reason;
+		return visualResult;
+	};
+
+	let current = null;
+	function showTab(name, focusTab = false) {
+		if (name === 'visual') refreshVisual();
+		for (const n of Object.keys(tabs)) {
+			const on = n === name;
+			tabs[n].setAttribute('aria-selected', on ? 'true' : 'false');
+			tabs[n].tabIndex = on ? 0 : -1;
+			panels[n].hidden = !on;
+		}
+		current = name;
+		// CodeMirror can't measure itself while hidden.
+		if (name === 'code') view.requestMeasure();
+		if (focusTab) tabs[name].focus();
+	}
+
+	for (const name of Object.keys(tabs)) {
+		tabs[name].addEventListener('click', () => showTab(name));
+		tabs[name].addEventListener('keydown', (e) => {
+			const names = Object.keys(tabs);
+			let i = names.indexOf(name);
+			if (e.key === 'ArrowRight') i = (i + 1) % names.length;
+			else if (e.key === 'ArrowLeft') i = (i + names.length - 1) % names.length;
+			else if (e.key === 'Home') i = 0;
+			else if (e.key === 'End') i = names.length - 1;
+			else return;
+			e.preventDefault();
+			showTab(names[i], true);
+		});
+	}
+
+	// Start on the visual view if it can show the rules, unless the server
+	// reported errors (they are marked in the code view).
+	const initial = refreshVisual();
+	showTab(initial.ok && !(options.serverErrors ?? []).length ? 'visual' : 'code');
 
 	const errors = () => view.state.field(analysisField).result.errors;
 
 	return {
 		view,
+		showTab,
+		currentTab: () => current,
 		hasErrors: () => errors().length > 0,
 		focusFirstError() {
 			const first = errors()[0];
-			if (!first) return;
-			const pos = Math.min(first.from, view.state.doc.length);
-			view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
-			view.focus();
+			if (first) showCode(first.from);
 		},
 	};
 }
