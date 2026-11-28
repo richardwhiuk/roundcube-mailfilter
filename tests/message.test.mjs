@@ -54,6 +54,7 @@ function headers(over = {}) {
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
 const data = (over = {}) => ({ headers: headers(), folder: '', folders: FOLDERS, rules: fixture, hash: 'h1', ...over });
+const fromDomainOrSub = (value) => ({ op: 'and', tests: [{ type: 'header', header: 'From', match: 'domainOrSub', value, negate: false }] });
 const fromDomain = (value) => ({ op: 'and', tests: [{ type: 'header', header: 'From', match: 'domain', value, negate: false }] });
 const toFolder = (folder) => ({ type: 'folder', folder });
 const doc = () => readVisual(fixture).doc;
@@ -85,7 +86,7 @@ test('suggestions: From offers the address, the domain and the domains above it'
 		'domain or subdomain of mail.example.co.uk',
 		'domain or subdomain of example.co.uk',
 	]);
-	assert.equal(from.choice, 1, 'the domain at first');
+	assert.equal(from.choice, 3, 'domain or subdomain of the highest-level domain');
 	assert.equal(from.ticked, true);
 	assert.deepEqual(from.options[3].test, { type: 'header', header: 'From', match: 'domainOrSub', value: 'example.co.uk', negate: false });
 });
@@ -94,21 +95,55 @@ test('suggestions: Sent to offers every To and Cc address, starting with one tha
 	const rows = suggestions(headers({
 		from: [addr('a@shop.example')],
 		to: [addr('A@shop.example'), addr('me@example.org')],
-		cc: [addr('abc_123@privaterelay.appleid.com'), addr('me@example.org'), addr('not valid@x')],
+		cc: [addr('other@example.net'), addr('me@example.org'), addr('not valid@x')],
 	}));
 	const sentTo = rows.find((r) => r.key === 'sentTo');
-	assert.deepEqual(sentTo.options.map((o) => o.label), ['a@shop.example', 'me@example.org', 'abc_123@privaterelay.appleid.com']);
+	assert.deepEqual(sentTo.options.map((o) => o.label), ['a@shop.example', 'me@example.org', 'other@example.net']);
 	assert.equal(sentTo.choice, 1);
-	assert.deepEqual(sentTo.options[2].test, { type: 'sentTo', address: 'abc_123@privaterelay.appleid.com', negate: false });
+	assert.deepEqual(sentTo.options[2].test, { type: 'sentTo', address: 'other@example.net', negate: false });
 	assert.equal(sentTo.ticked, false);
+	assert.equal(rows.find((r) => r.key === 'from').ticked, true);
 });
 
-test('suggestions: a mailing list is ticked instead of the sender', () => {
+test('suggestions: mail through Apple\'s Hide My Email ticks Sent to, with the relay address', () => {
+	// The address it was sent to is a relay address.
+	let rows = suggestions(headers({
+		from: [addr('news@shop.example')],
+		to: [addr('me@example.org')],
+		cc: [addr('abc_123@privaterelay.appleid.com')],
+	}));
+	let sentTo = rows.find((r) => r.key === 'sentTo');
+	assert.deepEqual(rows.filter((r) => r.ticked).map((r) => r.key), ['sentTo']);
+	assert.equal(sentTo.options[sentTo.choice].label, 'abc_123@privaterelay.appleid.com');
+	// The sender's address is a relay address too.
+	rows = suggestions(headers({
+		from: [addr('news_at_shop_example_xyz@privaterelay.appleid.com')],
+		to: [addr('Abc_123@PrivateRelay.AppleID.com')],
+	}));
+	sentTo = rows.find((r) => r.key === 'sentTo');
+	assert.deepEqual(rows.filter((r) => r.ticked).map((r) => r.key), ['sentTo']);
+	assert.equal(sentTo.options[sentTo.choice].label, 'abc_123@privaterelay.appleid.com');
+	// Only the sender is a relay address: Sent to, with the first other address.
+	rows = suggestions(headers({ from: [addr('x@privaterelay.appleid.com')], to: [addr('me@example.org')] }));
+	assert.deepEqual(rows.filter((r) => r.ticked).map((r) => r.key), ['sentTo']);
+	// Not the domain merely ending in it.
+	rows = suggestions(headers({ from: [addr('a@b.example')], to: [addr('me@notprivaterelay.appleid.com.example')] }));
+	assert.deepEqual(rows.filter((r) => r.ticked).map((r) => r.key), ['from']);
+});
+
+test('suggestions: a mailing list is offered, but not ticked', () => {
 	const rows = suggestions(headers({ listId: 'Example list <list.example.org>' }));
 	const list = rows.find((r) => r.key === 'listId');
 	assert.equal(list.options[0].label, 'is list.example.org');
 	assert.deepEqual(list.options[0].test, { type: 'header', header: 'List-Id', match: 'contains', value: '<list.example.org>', negate: false });
-	assert.deepEqual(rows.filter((r) => r.ticked).map((r) => r.key), ['listId']);
+	assert.deepEqual(rows.filter((r) => r.ticked).map((r) => r.key), ['from']);
+});
+
+test('suggestions: From with a single-level domain, and without a usable domain', () => {
+	let from = suggestions(headers({ from: [addr('a@example.com')] })).find((r) => r.key === 'from');
+	assert.equal(from.options[from.choice].label, 'domain or subdomain of example.com');
+	from = suggestions(headers({ from: [addr('a@shop.co.uk')] })).find((r) => r.key === 'from');
+	assert.equal(from.options[from.choice].label, 'domain or subdomain of shop.co.uk', 'not co.uk');
 });
 
 test('suggestions: Reply-To and Sender only when they differ from From', () => {
@@ -373,12 +408,12 @@ test('dialog: loading, then the form filled from the message', async () => {
 	assert.equal(d.canSubmit(), false);
 	await d.open(data({ folder: 'Shopping.Shop' }));
 	assert.equal(d.$('#mf-dialog-from').checked, true);
-	assert.equal(d.$('.mf-dialog-condition-from select').value, '1', 'From domain');
+	assert.equal(d.$('.mf-dialog-condition-from select').value, '3', 'domain or subdomain of example.com');
 	assert.equal(d.$('#mf-dialog-sentTo').checked, false);
 	assert.equal(d.$('#mf-dialog-folder').value, 'Shopping/Shop');
 	assert.equal(d.section().value, '4');
 	assert.match(d.$('.mf-dialog-section-note').textContent, /already has rules for this folder/);
-	assert.equal(d.words(), 'From domain is mail.example.com → Move to Shopping › Shop');
+	assert.equal(d.words(), 'From domain or subdomain of example.com → Move to Shopping › Shop');
 	assert.equal(d.canSubmit(), true);
 	assert.equal(d.$('.mf-dialog-op'), null, 'all/any only with two or more');
 	const options = [...d.el.querySelectorAll('#mf-dialog-folders option')].map((o) => o.value);
@@ -393,7 +428,7 @@ test('dialog: Add rule puts the rule in the matched section, against the hash re
 	assert.equal(d.calls.save.length, 1);
 	assert.equal(d.calls.save[0].hash, 'h1');
 	const shop = 'to "Maildir/.Shopping.Shop"\n}';
-	assert.equal(d.calls.save[0].text, fixture.replace(shop, shop + '\n\nif (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Shopping.Shop"\n}'));
+	assert.equal(d.calls.save[0].text, fixture.replace(shop, shop + '\n\nif (/^From:.*@(.*\\.)?example\\.com/)\n{\n  to "Maildir/.Shopping.Shop"\n}'));
 	assert.equal(d.calls.create.length, 0, 'the folder exists');
 	assert.equal(d.calls.done, 1);
 });
@@ -401,9 +436,11 @@ test('dialog: Add rule puts the rule in the matched section, against the hash re
 test('dialog: several conditions, joined by all or any', async () => {
 	const d = dialog();
 	await d.open(data({ folder: 'Junk', headers: headers({ listId: 'L <list.example.org>' }) }));
-	assert.equal(d.$('#mf-dialog-listId').checked, true);
-	assert.equal(d.$('#mf-dialog-from').checked, false);
+	assert.equal(d.$('#mf-dialog-listId').checked, false);
+	assert.equal(d.$('#mf-dialog-from').checked, true);
+	d.tick('listId');
 	// Choosing what to match ticks the condition.
+	d.tick('from', false);
 	d.choose(d.$('.mf-dialog-condition-from select'), '0');
 	await d.settle();
 	assert.equal(d.$('#mf-dialog-from').checked, true);
@@ -474,7 +511,7 @@ test('dialog: no section matches: a new section named after the folder, and the 
 	await d.view.submit();
 	await d.settle();
 	assert.deepEqual(d.calls.create, ['Hobbies.Caf&AOk-']);
-	assert.ok(d.calls.save[0].text.endsWith('\n\n# Pastimes\n\nif (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Hobbies.Caf&AOk-"\n}\n'));
+	assert.ok(d.calls.save[0].text.endsWith('\n\n# Pastimes\n\nif (/^From:.*@(.*\\.)?example\\.com/)\n{\n  to "Maildir/.Hobbies.Caf&AOk-"\n}\n'));
 });
 
 test('dialog: a new section needs a name', async () => {
@@ -531,9 +568,9 @@ test('dialog: Open in rules editor hands over the rule and the placed text', asy
 	await d.open(data({ folder: 'Shopping.Shop' }));
 	d.$('.mf-dialog-open-rules').click();
 	const [h] = d.calls.handoff;
-	assert.equal(h.rule, 'if (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Shopping.Shop"\n}');
+	assert.equal(h.rule, 'if (/^From:.*@(.*\\.)?example\\.com/)\n{\n  to "Maildir/.Shopping.Shop"\n}');
 	assert.equal(h.hash, 'h1');
-	assert.equal(h.text, addRule(fixture, fromDomain('mail.example.com'), toFolder('Shopping.Shop'), { section: 4 }).text);
+	assert.equal(h.text, addRule(fixture, fromDomainOrSub('example.com'), toFolder('Shopping.Shop'), { section: 4 }).text);
 	assert.ok(h.text.slice(h.offset).startsWith(h.rule));
 	assert.equal(d.calls.save.length, 0);
 });
@@ -545,7 +582,7 @@ test('dialog: rules it cannot read: no Add rule, but Open in rules editor works'
 	assert.equal(d.section(), null);
 	assert.equal(d.canSubmit(), false);
 	d.$('.mf-dialog-open-rules').click();
-	assert.deepEqual(d.calls.handoff, [{ rule: 'if (/^From:.*@mail\\.example\\.com/)\n{\n  to "Maildir/.Junk"\n}' }]);
+	assert.deepEqual(d.calls.handoff, [{ rule: 'if (/^From:.*@(.*\\.)?example\\.com/)\n{\n  to "Maildir/.Junk"\n}' }]);
 });
 
 test('dialog: where the rules send the message now', async () => {
@@ -583,7 +620,7 @@ test('dialog: an earlier rule that would catch the message first, and moving abo
 	assert.match(d.$('.mf-dialog-section-note').textContent, /Above the earlier rule/);
 	await d.view.submit();
 	await d.settle();
-	const rule = 'if (/^From:.*@shop\\.example\\.com/)\n{\n  to "Maildir/.Shopping.Deals"\n}\n\n';
+	const rule = 'if (/^From:.*@(.*\\.)?example\\.com/)\n{\n  to "Maildir/.Shopping.Deals"\n}\n\n';
 	assert.equal(d.calls.save[0].text, fixture.replace('if (/^From:.*@shop\\.example\\.com/)\n{\n  if', rule + 'if (/^From:.*@shop\\.example\\.com/)\n{\n  if'));
 
 	// Changing the folder goes back to choosing the section from it.
@@ -628,7 +665,7 @@ test('dialog: after adding, move this message and others the rule applies to', a
 	assert.equal(d.calls.save.length, 1);
 	assert.equal(d.calls.done, 0, 'still open');
 	assert.deepEqual(d.calls.steps, ['move']);
-	assert.deepEqual(d.calls.candidates, [{ mbox: 'INBOX', uid: '42', search: { op: 'and', terms: [{ headers: ['From'], text: 'shop.example.com' }] } }]);
+	assert.deepEqual(d.calls.candidates, [{ mbox: 'INBOX', uid: '42', search: { op: 'and', terms: [{ headers: ['From'], text: 'example.com' }] } }]);
 	assert.match(d.el.textContent, /Rule added\./);
 	assert.equal(d.$('#mf-dialog-move-this').checked, true);
 	assert.match(d.$('label[for=mf-dialog-move-this]').textContent, /Move this message to Shopping › Deals/);
@@ -838,7 +875,7 @@ test('mail.js: open, load, add a rule, close', async () => {
 	assert.equal(m.requests[1].action, 'plugin.mailfilter.addrule');
 	assert.equal(m.requests[1].method, 'POST');
 	assert.equal(m.requests[1].params._hash, 'h1');
-	assert.match(m.requests[1].params._rules, /mail\\\.example\\\.com\/\)\n\{\n {2}to "Maildir\/\.Shopping\.Shop"/);
+	assert.match(m.requests[1].params._rules, /\(\.\*\\\.\)\?example\\\.com\/\)\n\{\n {2}to "Maildir\/\.Shopping\.Shop"/);
 
 	m.fire('plugin.mailfilter_saved', { hash: 'h2' });
 	await m.settle();

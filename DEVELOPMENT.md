@@ -221,8 +221,12 @@ posts the whole new file with that hash (`plugin.mailfilter.addrule`).
   to" (`hasaddr`), not only the user's own, because relay services such as
   Apple's Hide My Email give each sender its own address; the List-Id;
   Reply-To and Sender when they differ from From; and Subject contains
-  (decoded, as maildrop matches it). The List-Id is ticked if there is one,
-  otherwise the From domain.
+  (decoded, as maildrop matches it). One condition is ticked at first:
+  "Sent to" the relay address for mail through Apple's Hide My Email (a
+  From, To or Cc address at `privaterelay.appleid.com`), otherwise "From
+  domain or subdomain of" the highest-level domain (`bar.com` for
+  `news@foo.bar.com`). The mailing list is offered but not ticked: in
+  practice it was rarely the right choice.
 - **Where the message goes now, and shadowing** (`matcher.js`). The dialog
   runs the rules against the message as maildrop would: the first delivery
   wins, nested rules included, and mail nothing delivers stays in the inbox.

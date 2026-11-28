@@ -58,6 +58,9 @@ function addressOptions(name, address) {
 	return options;
 }
 
+// Apple's Hide My Email relay.
+const isRelay = (address) => /privaterelay\.appleid\.com$/i.test(address || '');
+
 const sameAddress = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 /**
@@ -72,8 +75,11 @@ export function suggestions(headers) {
 
 	if (from) {
 		const options = addressOptions('From', from);
-		const domain = options.findIndex((o) => o.test.match === 'domain');
-		if (options.length) rows.push({ key: 'from', label: 'From', options, choice: Math.max(domain, 0) });
+		// "Domain or subdomain of" the highest-level domain (bar.com for
+		// news@foo.bar.com): the options list domains above last.
+		let choice = options.map((o) => o.test.match).lastIndexOf('domainOrSub');
+		if (choice < 0) choice = Math.max(options.findIndex((o) => o.test.match === 'domain'), 0);
+		if (options.length) rows.push({ key: 'from', label: 'From', options, choice });
 	}
 
 	// Every To and Cc address, not only the user's own: forwarding services
@@ -85,8 +91,10 @@ export function suggestions(headers) {
 		if (valid(test) && !sentTo.some((o) => o.test.address === address)) sentTo.push({ label: address, test });
 	}
 	if (sentTo.length) {
+		// A relay address if there is one, else the first that isn't the sender.
+		const relay = sentTo.findIndex((o) => isRelay(o.test.address));
 		const notFrom = sentTo.findIndex((o) => !sameAddress(o.test.address, from));
-		rows.push({ key: 'sentTo', label: 'Sent to', options: sentTo, choice: Math.max(notFrom, 0) });
+		rows.push({ key: 'sentTo', label: 'Sent to', options: sentTo, choice: relay >= 0 ? relay : Math.max(notFrom, 0) });
 	}
 
 	// The list's identifier: "Name <list.example.org>" -> "<list.example.org>".
@@ -113,8 +121,13 @@ export function suggestions(headers) {
 	const subject = headers.subject.trim();
 	if (subject) rows.push({ key: 'subject', label: 'Subject contains', subject, choice: 0 });
 
-	// Tick the most telling condition: the mailing list, else the sender.
-	const first = rows.find((r) => r.key === 'listId') || rows.find((r) => r.key === 'from') || rows.find((r) => r.key === 'sentTo');
+	// Tick the most telling condition. Mail through Apple's Hide My Email
+	// comes from and to relay addresses: the address it was sent to is the
+	// one that identifies the sender. Otherwise, the sender's domain. (The
+	// mailing list is offered, but rarely turned out to be the right
+	// choice.)
+	const relayed = (from && isRelay(from)) || [...headers.to, ...headers.cc].some((a) => isRelay(a.address));
+	const first = (relayed && rows.find((r) => r.key === 'sentTo')) || rows.find((r) => r.key === 'from') || rows.find((r) => r.key === 'sentTo');
 	for (const r of rows) r.ticked = r === first;
 	return rows;
 }
