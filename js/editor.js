@@ -306,40 +306,36 @@ export function attach(textarea, options = {}) {
 		fit();
 	}
 
-	// Sizes the editor to fill the space it is given: the visible height of
-	// the nearest scrolling container (Elastic's form area, or the page),
-	// less whatever is above and below the editor. Then only the editor's
-	// own content scrolls, not the page around it as well.
+	// Sizes the editor to fill the space it is given, so that only the
+	// editor's own content scrolls, not the page around it as well.
+	//
+	// Skins lay pages out differently (Elastic's form area may or may not
+	// have a fixed height), so rather than work out which element limits the
+	// height, make the editor as tall as the window, see which enclosing
+	// element now overflows and by how much, and take that off. Whatever is
+	// above or below the editor (headings, the Save button, a list of
+	// problems) is then still visible without scrolling.
 	const MIN_HEIGHT = 240;
-	const scroller = (() => {
-		for (let el = wrap.parentElement; el && el !== document.body; el = el.parentElement) {
-			const o = getComputedStyle(el).overflowY;
-			if (o === 'auto' || o === 'scroll') return el;
+
+	function overflow() {
+		for (let el = wrap.parentElement; el; el = el.parentElement) {
+			const over = el.scrollHeight - el.clientHeight;
+			if (over > 1) return over;
 		}
-		return null; // the page itself
-	})();
-	// Marks the end of the scrolling content, to measure what follows the
-	// editor (e.g. the list of problems from a rejected save).
-	const end = document.createElement('div');
-	end.className = 'mailfilter-end';
-	(scroller ?? document.body).appendChild(end);
+		return 0;
+	}
 
 	function fit() {
-		const panel = current === 'code' ? view.dom : panels.visual.firstElementChild;
-		if (!panel || !wrap.isConnected) return;
-		const box = panel.getBoundingClientRect();
-		const top = scroller ? scroller.getBoundingClientRect().top : 0;
-		const scrolled = scroller ? scroller.scrollTop : window.scrollY;
-		const visible = scroller ? scroller.clientHeight : window.innerHeight;
-		const padding = parseFloat(getComputedStyle(scroller ?? document.body)[scroller ? 'paddingBottom' : 'marginBottom']) || 0;
-		// Positions within the scrolling content (as if scrolled to the top).
-		const above = box.top - top + scrolled;
-		const below = end.getBoundingClientRect().top - box.bottom + padding;
-		const height = Math.max(MIN_HEIGHT, Math.floor(visible - above - below) - 1);
+		if (!wrap.isConnected) return;
+		const tall = Math.max(MIN_HEIGHT, window.innerHeight);
+		wrap.style.setProperty('--mf-height', tall + 'px');
+		const height = Math.max(MIN_HEIGHT, tall - overflow());
 		wrap.style.setProperty('--mf-height', height + 'px');
 		if (current === 'code') view.requestMeasure();
 	}
 
+	// Only on events that come from outside: re-fitting whenever something
+	// around the editor changes size would react to the editor's own size.
 	let fitQueued = false;
 	const queueFit = () => {
 		if (fitQueued) return;
@@ -350,12 +346,9 @@ export function attach(textarea, options = {}) {
 		});
 	};
 	window.addEventListener('resize', queueFit);
-	// Re-fit when things around the editor change size (fonts loading, the
-	// skin's layout settling, messages above or below it).
-	if (window.ResizeObserver) {
-		const ro = new ResizeObserver(queueFit);
-		ro.observe(scroller ?? document.body);
-	}
+	// Fonts and the skin's own scripts can change the layout after this
+	// runs; fit again once the page has finished loading.
+	if (document.readyState !== 'complete') window.addEventListener('load', queueFit, { once: true });
 
 	for (const name of Object.keys(tabs)) {
 		tabs[name].addEventListener('click', () => showTab(name));
