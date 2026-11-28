@@ -71,7 +71,7 @@ class mailfilter extends rcube_plugin
 	{
 		$rcmail = rcmail::get_instance();
 		$rcmail->output->set_pagetitle($this->gettext('rules'));
-		$rcmail->output->add_label('mailfilter.fixerrors', 'mailfilter.finishediting');
+		$rcmail->output->add_label('mailfilter.fixerrors', 'mailfilter.finishediting', 'mailfilter.discarded', 'mailfilter.discardconfirm');
 		$folders = $this->maildir_folders();
 		if ($folders !== null) {
 			$rcmail->output->set_env('mailfilter_folders', $folders);

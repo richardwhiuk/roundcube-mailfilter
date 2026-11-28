@@ -336,6 +336,22 @@ export function attach(textarea, options = {}) {
 		// the text until it's confirmed).
 		isEditing: () => current === 'visual' && visualEditing,
 		isDirty: () => dirty,
+		/**
+		 * Puts back the saved rules, as one step that Undo can reverse.
+		 * Returns false if the saved rules aren't known here (after a
+		 * rejected save), when the page must be reloaded instead.
+		 */
+		discard() {
+			if (saved === null) return false;
+			view.dispatch({
+				changes: { from: 0, to: view.state.doc.length, insert: saved },
+				annotations: isolateHistory.of('full'),
+				userEvent: 'delete.discard',
+			});
+			// Re-read, which also closes any open form in the visual view.
+			if (current === 'visual') refreshVisual();
+			return true;
+		},
 		hasErrors: () => errors().length > 0,
 		focusFirstError() {
 			const first = errors()[0];

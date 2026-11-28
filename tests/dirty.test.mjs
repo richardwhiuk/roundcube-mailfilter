@@ -21,28 +21,121 @@ function page(text, { env = {}, withEditor = true } = {}) {
 	doc.getElementById('mailfilter-rules').value = text;
 	const commands = {};
 	const handlers = {};
+	const messages = [];
+	const visited = [];
 	let submitted = 0;
+	let confirmAnswer = true;
 	doc.getElementById('mailfilter-form').submit = () => { submitted++; };
+	window.confirm = () => confirmAnswer;
 	window.rcmail = {
 		env: { action: 'plugin.mailfilter.rules', ...env },
 		gui_objects: { mailfilterform: doc.getElementById('mailfilter-form'), mailfilterrules: doc.getElementById('mailfilter-rules') },
 		addEventListener: (name, fn) => { handlers[name] = fn; },
 		register_command: (name, fn, enabled) => { commands[name] = { fn, enabled }; },
-		enable_command: (name, enabled) => { if (commands[name]) commands[name].enabled = enabled; else commands[name] = { enabled }; },
-		display_message: () => {},
+		// Like Roundcube's: any number of commands, then true/false.
+		enable_command: (...args) => {
+			const enabled = args.pop();
+			for (const name of args) {
+				if (commands[name]) commands[name].enabled = enabled;
+				else commands[name] = { enabled };
+			}
+		},
+		display_message: (text, type) => messages.push([text, type]),
 		gettext: (s) => s,
 		set_busy: () => {},
+		goto_url: (action) => visited.push(action),
 	};
 	window.eval(client);
 	handlers.init();
 	const save = () => commands['plugin.mailfilter.save'];
+	const discard = () => commands['plugin.mailfilter.discard'];
 	const leaving = () => {
 		const e = new window.Event('beforeunload', { cancelable: true });
 		window.dispatchEvent(e);
 		return e.defaultPrevented;
 	};
-	return { window, doc, save, leaving, submitted: () => submitted };
+	return {
+		window, doc, save, discard, leaving, messages, visited,
+		submitted: () => submitted,
+		answerConfirm: (a) => { confirmAnswer = a; },
+	};
 }
+
+const settle = (window) => new Promise((r) => window.setTimeout(r, 0));
+
+// Deletes a rule in the visual view.
+async function deleteRule(p, section, text) {
+	[...p.doc.querySelectorAll('.mf-section-toggle')].find((b) => b.textContent.includes(section)).click();
+	await settle(p.window);
+	const li = [...p.doc.querySelectorAll('li.mf-rule')].find((r) => r.textContent.includes(text));
+	[...li.querySelectorAll('.mf-tool')].find((b) => b.getAttribute('aria-label') === 'Delete rule').click();
+	await settle(p.window);
+}
+
+const rules = (p) => p.doc.getElementById('mailfilter-rules').value;
+
+test('Discard is enabled exactly when Save is', async () => {
+	const p = page(fixture);
+	assert.equal(p.discard().enabled, false);
+	await deleteRule(p, 'News', 'news.example.com');
+	assert.equal(p.save().enabled, true);
+	assert.equal(p.discard().enabled, true);
+});
+
+test('Discard puts back the saved rules, and Undo brings the changes back', async () => {
+	const p = page(fixture);
+	await deleteRule(p, 'News', 'news.example.com');
+	const edited = rules(p);
+	p.discard().fn();
+	await settle(p.window);
+	assert.equal(rules(p), fixture);
+	assert.equal(p.save().enabled, false);
+	assert.equal(p.discard().enabled, false);
+	assert.deepEqual(p.messages.at(-1), ['mailfilter.discarded', 'confirmation']);
+	assert.ok([...p.doc.querySelectorAll('.mf-rule-row')].some((r) => r.textContent.includes('news.example.com')), 'visual view shows it again');
+	assert.equal(p.leaving(), false);
+
+	p.doc.querySelector('.mf-undo').click();
+	await settle(p.window);
+	assert.equal(rules(p), edited, 'undo restores the discarded changes');
+	assert.equal(p.discard().enabled, true);
+});
+
+test('Discard closes an open form', async () => {
+	const p = page(fixture);
+	await deleteRule(p, 'News', 'news.example.com');
+	[...p.doc.querySelectorAll('.mf-rule-row')].find((r) => r.textContent.includes('paper.example')).click();
+	await settle(p.window);
+	assert.ok(p.doc.querySelector('.mf-editor'));
+	p.discard().fn();
+	await settle(p.window);
+	assert.equal(p.doc.querySelector('.mf-editor'), null);
+	assert.equal(rules(p), fixture);
+});
+
+test('after a rejected save, Discard asks, then reloads the saved rules', () => {
+	const p = page(fixture + '\nexit\n', { env: { mailfilter_unsaved: true } });
+	assert.equal(p.discard().enabled, true);
+	p.answerConfirm(false);
+	p.discard().fn();
+	assert.deepEqual(p.visited, [], 'cancelled');
+	p.answerConfirm(true);
+	p.discard().fn();
+	assert.deepEqual(p.visited, ['plugin.mailfilter.rules']);
+	assert.equal(p.leaving(), false, 'no unsaved-changes warning for the reload');
+});
+
+test('without the editor, Discard asks, then resets the textarea', () => {
+	const p = page(fixture, { withEditor: false });
+	const ta = p.doc.getElementById('mailfilter-rules');
+	ta.value = 'exit\n';
+	ta.dispatchEvent(new p.window.Event('input'));
+	assert.equal(p.discard().enabled, true);
+	p.discard().fn();
+	assert.equal(ta.value, fixture);
+	assert.equal(p.save().enabled, false);
+	assert.equal(p.discard().enabled, false);
+});
 
 test('Save starts disabled, and the marker is empty', () => {
 	const p = page(fixture);

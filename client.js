@@ -12,7 +12,7 @@ rcmail.addEventListener('init', function () {
 	// Save is only enabled when there is something to save.
 	function setDirty(d) {
 		dirty = d;
-		rcmail.enable_command('plugin.mailfilter.save', !!form && dirty);
+		rcmail.enable_command('plugin.mailfilter.save', 'plugin.mailfilter.discard', !!form && dirty);
 	}
 
 	// Creating a folder: ask the server, which replies with the new list of
@@ -84,6 +84,30 @@ rcmail.addEventListener('init', function () {
 		submitting = true;
 		rcmail.set_busy(true, 'saving');
 		form.submit();
+	}, !!form && dirty);
+
+	// Discard changes: put back the saved rules. In the editor this is one
+	// step Undo can reverse, so it needn't ask first. Otherwise (no editor,
+	// or after a rejected save, when only the server has the saved rules)
+	// ask, then reset the textarea or reload the page.
+	rcmail.register_command('plugin.mailfilter.discard', function () {
+		if (!dirty) {
+			return;
+		}
+		if (editor && editor.discard()) {
+			rcmail.display_message(rcmail.gettext('mailfilter.discarded'), 'confirmation');
+			return;
+		}
+		if (!window.confirm(rcmail.gettext('mailfilter.discardconfirm'))) {
+			return;
+		}
+		if (!editor && !rcmail.env.mailfilter_unsaved) {
+			textarea.value = original;
+			setDirty(false);
+			return;
+		}
+		submitting = true; // no "unsaved changes" warning for this
+		rcmail.goto_url('plugin.mailfilter.rules');
 	}, !!form && dirty);
 
 	// Warn before leaving the page (e.g. for another settings section) with
