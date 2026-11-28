@@ -2,7 +2,8 @@
 // message. You tick the conditions to match (offered from its headers),
 // choose a folder and a section, and Add rule saves it. It also says where
 // the rules send the message now, and warns if an earlier rule would catch
-// it before the new one (see matcher.js).
+// it before the new one (see matcher.js). Once the rule is added, it
+// offers to move this message, and others the rule applies to (move.js).
 //
 // mail.js puts this in a Roundcube dialog, whose buttons call submit(), and
 // talks to the server: `host` provides save(text, hash), reload(),
@@ -16,7 +17,8 @@ import { folderExists, foldersKnown, folderNames, createFolder, onFoldersChange,
 import { suggestions, suggestedFolder, rowTest, ruleText, ruleWords, conditionWords } from './rule.js';
 import { sectionChoices, matchSection, suggestedSectionName, addRule, placeRule, sectionOf, sectionNameProblem } from './sections.js';
 import { messageOf, deliver, conditionResult, topLevelOf } from './matcher.js';
-import { actionParts } from '../visual/labels.js';
+import { actionParts, folderLabel } from '../visual/labels.js';
+import { searchFor, movable } from './move.js';
 
 const NEW = 'new';
 
@@ -35,6 +37,8 @@ function Dialog({ host, api }) {
 	const [error, setError] = useState(null);
 	const [notice, setNotice] = useState(null);
 	const [touched, setTouched] = useState(false);
+	// After the rule is saved: what can be moved (see afterSave), else null.
+	const [saved, setSaved] = useState(null);
 	const [, setFoldersVersion] = useState(0);
 	useEffect(() => onFoldersChange(() => setFoldersVersion((v) => v + 1)), []);
 	// Changes to the form: fields, or a function of the form giving them
@@ -99,8 +103,9 @@ function Dialog({ host, api }) {
 			};
 		}
 	}
-	const canSubmit = ready && !!rule && !problems.sectionName && !busy;
-	// The dialog's Add rule button (outside this view) follows straight away.
+	let canSubmit = ready && !!rule && !problems.sectionName && !busy;
+	if (saved) canSubmit = !busy && toMove(saved, data).length > 0;
+	// The dialog's main button (outside this view) follows straight away.
 	useLayoutEffect(() => host.setCanSubmit(canSubmit), [canSubmit]);
 
 	const where = () => {
@@ -116,18 +121,56 @@ function Dialog({ host, api }) {
 		return { ...placed, result: deliver(placed.doc, msg), matches: conditionResult(rule.condition, msg) };
 	}, [data, placedKey]);
 
+	// The rule is saved: offer to move this message (unless it's already
+	// in the rule's folder) and others in its folder the rule applies to.
+	const afterSave = (placed) => {
+		const inTarget = data.folder != null && data.folder === folder;
+		const offerThis = !!data.mbox && !inTarget;
+		const search = offerThis ? searchFor(rule.condition) : null;
+		if (!offerThis) {
+			host.done({ moved: 0 });
+			return;
+		}
+		setSaved({ folder, tickThis: true, tickOthers: false, others: search ? { state: 'loading' } : null });
+		host.setStep('move');
+		if (search) {
+			host.candidates(data.mbox, data.uid, search).then(
+				(res) => setSaved((s) => ({ ...s, others: {
+					state: 'done', uids: movable(placed.doc, placed.item, res.messages), total: res.total, checked: res.messages.length,
+				} })),
+				(e) => setSaved((s) => ({ ...s, others: { state: 'error', error: e.message } })),
+			);
+		}
+	};
+
 	api.submit = async () => {
+		if (saved) {
+			const uids = toMove(saved, data);
+			if (!uids.length || busy) return;
+			setBusy(true);
+			setError(null);
+			try {
+				await host.move(data.mbox, uids, saved.folder);
+				host.done({ moved: uids.length, current: saved.tickThis });
+			} catch (e) {
+				setError((e && e.message) || 'The messages could not be moved.');
+			} finally {
+				setBusy(false);
+			}
+			return;
+		}
 		setTouched(true);
 		if (!canSubmit) return;
 		setBusy(true);
 		setError(null);
 		setNotice(null);
 		try {
+			const placed = placeRule(data.rules, rule.condition, rule.action, where());
 			const { text } = addRule(data.rules, rule.condition, rule.action, where());
 			// maildrop doesn't create folders (see folders.js).
 			if (!folderExists(folder)) await createFolder(folder);
 			await host.save(text, data.hash);
-			host.done();
+			afterSave(placed);
 		} catch (e) {
 			if (e && e.conflict) {
 				// The rules changed since the dialog opened: start again from
@@ -162,6 +205,12 @@ function Dialog({ host, api }) {
 
 	if (loadError) return <div class="mf-dialog-error" role="alert">{loadError}</div>;
 	if (!data || !form) return <p class="mf-dialog-loading">Loading…</p>;
+	if (saved) {
+		return (
+			<Moving saved={saved} source={data.folder != null ? folderLabel(data.folder) : data.mbox} busy={busy} error={error}
+				onChange={(fields) => setSaved((s) => ({ ...s, ...fields }))} />
+		);
+	}
 
 	const show = (key) => (touched && problems[key]) || null;
 	const missing = folder !== null && foldersKnown() && !folderExists(folder);
@@ -313,6 +362,54 @@ function ConditionRow({ row, form, set, problem }) {
 			<label for={id} class="mf-dialog-condition-label">{row.label}</label>
 			{what}
 			{problem && <div class="mf-dialog-problem">{problem}</div>}
+		</div>
+	);
+}
+
+// The messages to move: this one and/or the others found, as ticked.
+function toMove(saved, data) {
+	const uids = saved.tickThis ? [String(data.uid)] : [];
+	if (saved.tickOthers && saved.others && saved.others.state === 'done') uids.push(...saved.others.uids);
+	return uids;
+}
+
+const messageCount = (n) => (n === 1 ? '1 other message' : `${n} other messages`);
+
+// After the rule is added: moving this message, and others like it.
+function Moving({ saved, source, busy, error, onChange }) {
+	const target = folderLabel(saved.folder);
+	const others = saved.others;
+	let found = null;
+	if (others && others.state === 'loading') {
+		found = <p class="mf-dialog-hint">Looking for other messages in {source} that this rule applies to…</p>;
+	} else if (others && others.state === 'error') {
+		found = <p class="mf-dialog-hint">{others.error}</p>;
+	} else if (others && others.uids.length === 0) {
+		found = <p class="mf-dialog-hint">No other messages in {source} would go to {target} with this rule.</p>;
+	} else if (others) {
+		found = (
+			<div class="mf-dialog-move-option">
+				<input type="checkbox" id="mf-dialog-move-others" checked={saved.tickOthers} disabled={busy}
+					onChange={(e) => onChange({ tickOthers: e.currentTarget.checked })} />
+				<label for="mf-dialog-move-others">
+					Also move {messageCount(others.uids.length)} in {source} that this rule now sends to {target}
+				</label>
+				{others.total > others.checked && (
+					<div class="mf-dialog-hint">Only the newest {others.checked} of {others.total} possible matches were checked.</div>
+				)}
+			</div>
+		);
+	}
+	return (
+		<div class="mf-dialog-moving">
+			<p class="mf-dialog-done" role="status">Rule added.</p>
+			<div class="mf-dialog-move-option">
+				<input type="checkbox" id="mf-dialog-move-this" checked={saved.tickThis} disabled={busy}
+					onChange={(e) => onChange({ tickThis: e.currentTarget.checked })} />
+				<label for="mf-dialog-move-this">Move this message to {target}</label>
+			</div>
+			{found}
+			{error && <div class="mf-dialog-error" role="alert">{error}</div>}
 		</div>
 	);
 }

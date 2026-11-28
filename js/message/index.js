@@ -14,7 +14,10 @@ window.MailfilterMessage = {
 	 *   openRules({ rule, text?, offset?, hash? }): go to the rules page and
 	 *     add the rule there (rule: its text; text: the whole file with it
 	 *     added, valid if the file's hash is still hash),
-	 *   setCanSubmit(bool), done() }
+	 *   candidates(mbox, uid, search) -> Promise of { total, messages },
+	 *   move(mbox, uids, folder) -> Promise,
+	 *   setStep('move'): the rule is saved; the main button now moves,
+	 *   setCanSubmit(bool), done({ moved, current }) }
 	 */
 	open(el, host) {
 		setFolderCreator(host.createFolder);

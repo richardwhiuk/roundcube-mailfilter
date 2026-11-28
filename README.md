@@ -34,7 +34,9 @@ them from the browser without logging in to the server.
 - **Create a rule from a message.** A toolbar button in the mail view opens
   a dialog that adds a rule for mail like the selected message, without
   leaving your inbox. It shows which of your rules handles that message now,
-  and warns if an earlier rule would catch it before the new one.
+  and warns if an earlier rule would catch it before the new one. Once the
+  rule is added, it can move the message, and others the rule applies to,
+  into the folder straight away.
 - **Unsaved changes** are marked, with Save and Discard buttons and a warning
   before you leave the page.
 

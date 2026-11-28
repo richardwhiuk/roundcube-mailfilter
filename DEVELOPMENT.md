@@ -9,7 +9,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | --- | --- |
 | `mailfilter.php` | The plugin. |
 | `mail.js` | Mail-view script: the "Create rule" toolbar button, its dialog, and the dialog's requests to the server. |
-| `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), choosing and placing the section (`sections.js`), and running the rules against the message (`matcher.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
+| `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), choosing and placing the section (`sections.js`), running the rules against the message (`matcher.js`), and finding other messages to move (`move.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
 | `lib/MessageHeaders.php` | Splits a message's raw headers into fields, unfolded as maildrop does (used by the dialog). |
 | `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); the "unsaved changes" warning on leaving; creating folders. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
@@ -81,7 +81,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
-| `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
+| `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, moving messages afterwards, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
 
 **What the tests can't check.** jsdom has no layout and can't perform drag
 gestures. So the tests either supply the measurements a browser would report
@@ -247,6 +247,18 @@ posts the whole new file with that hash (`plugin.mailfilter.addrule`).
   were folder trees spread over several sections.
 - **Within the section**, the rule goes after the last rule for the same
   folder, else for the closest related folder, else at the end.
+- **Moving mail afterwards** (`move.js`). Once the rule is saved, the
+  dialog offers to move this message to the rule's folder (unless it's
+  already there), and other messages in the same folder that the rule
+  applies to. The server narrows the folder down with an IMAP search built
+  from the rule's conditions (`candidates_action()`: substring searches on
+  the headers, so a superset). It sends the newest 200 with their headers
+  as maildrop sees them. The browser runs the whole rule file against each,
+  and a message counts only if the new rule is the one that delivers it,
+  with no earlier rule it can't check. Rules whose conditions are all
+  patterns, or "or" conditions with a pattern, can't be searched for, so
+  only this message is offered. Moving uses Roundcube's own move
+  (`move_action()`), then updates the unread counts and reloads the list.
 - **Open in rules editor** goes to the rules page with the rule in
   `sessionStorage` (not the URL). `client.js` adds it as an unsaved change
   and shows it in the Code tab: where the dialog placed it if the file's hash

@@ -538,6 +538,11 @@ html.dark-mode .mf-toolbar .mf-problems.active { background: #4a2125; border-col
 .mf-dialog-warning p:last-child { margin: 0; }
 .mf-dialog-warning .btn, .mf-dialog-warning .button { margin: 0; }
 .mf-dialog-shadow-unknown { margin: -.4em 0 .8em; }
+.mf-dialog-done { margin: 0 0 .8em; font-weight: 600; }
+.mf-dialog-move-option { display: grid; grid-template-columns: auto 1fr; gap: .2em .5em; align-items: start; margin-bottom: .6em; }
+.mf-dialog-move-option input[type=checkbox] { margin: .25em 0 0; }
+.mf-dialog-move-option label { margin: 0; }
+.mf-dialog-move-option .mf-dialog-hint { grid-column: 2; margin: 0; }
 .mf-dialog-actions .btn, .mf-dialog-actions .button { margin: 0; }
 html.dark-mode .mf-dialog-preview { background: #232c31; }
 html.dark-mode .mf-dialog-unsupported, html.dark-mode .mf-dialog-warning { background: #3b3214; color: #f2d98a; }

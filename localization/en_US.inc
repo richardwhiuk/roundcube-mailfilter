@@ -7,6 +7,7 @@ $labels['discard'] = 'Discard changes';
 $labels['createrule'] = 'Create rule';
 $labels['createruletitle'] = 'Create a mail filter rule for messages like this one';
 $labels['addrule'] = 'Add rule';
+$labels['move'] = 'Move';
 
 $messages = [];
 $messages['savefailed'] = 'Could not save mail filter rules.';
@@ -29,3 +30,6 @@ $messages['messagefailed'] = 'Could not read this message.';
 $messages['notutf8'] = 'Your rules contain text that is not UTF-8, so they can only be edited in Settings.';
 $messages['noresponse'] = 'The server did not respond. Please try again.';
 $messages['ruleplaced'] = 'The rule from the message has been added, but not saved yet. Check it, then press Save.';
+$messages['searchfailed'] = 'Could not look for other messages like this one.';
+$messages['movefailed'] = 'The messages could not be moved.';
+$messages['moved'] = 'Messages moved: $count.';

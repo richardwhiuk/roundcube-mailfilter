@@ -22,6 +22,23 @@ rcmail.addEventListener('init', function () {
 		rcmail.enable_command(CMD, !!current());
 	}
 
+	// After moving messages: show the list without them. If the message
+	// on screen was moved, leave it.
+	function refresh(currentMoved) {
+		if (rcmail.env.action === 'show') {
+			if (currentMoved) {
+				rcmail.command('list');
+			}
+			return;
+		}
+		if (currentMoved && rcmail.show_contentframe) {
+			rcmail.show_contentframe(false);
+		}
+		if (rcmail.list_mailbox) {
+			rcmail.list_mailbox(rcmail.env.mailbox, rcmail.env.current_page || 1);
+		}
+	}
+
 	// Requests to the server, answered by commands the plugin sends back
 	// (plugin.mailfilter_*). One of each kind is in flight at a time.
 	var pending = {};
@@ -131,6 +148,10 @@ rcmail.addEventListener('init', function () {
 		}
 	}
 	rcmail.addEventListener('plugin.mailfilter_folder_error', answer('folder', false));
+	rcmail.addEventListener('plugin.mailfilter_candidates', answer('candidates', true));
+	rcmail.addEventListener('plugin.mailfilter_candidates_error', answer('candidates', false));
+	rcmail.addEventListener('plugin.mailfilter_moved', answer('move', true));
+	rcmail.addEventListener('plugin.mailfilter_move_error', answer('move', false));
 
 	var open = null; // the dialog, while it is open
 
@@ -155,7 +176,7 @@ rcmail.addEventListener('init', function () {
 			},
 			{
 				text: rcmail.gettext('cancel'),
-				'class': 'cancel btn btn-secondary',
+				'class': 'cancel btn btn-secondary mf-dialog-cancel',
 				click: function () { popup.dialog('close'); }
 			}
 		], {
@@ -222,8 +243,23 @@ rcmail.addEventListener('init', function () {
 				popup.dialog('close');
 				rcmail.location_href(rcmail.env.mailfilter_rules_url, window);
 			},
-			done: function () {
+			// After saving: offer to move messages (see dialog.jsx).
+			candidates: function (mbox, uid, search) {
+				return request('candidates', 'plugin.mailfilter.candidates', { _mbox: mbox, _uid: uid, _search: JSON.stringify(search) });
+			},
+			move: function (mbox, uids, folder) {
+				return request('move', 'plugin.mailfilter.move', { _mbox: mbox, _uids: uids.join(','), _folder: folder }, true);
+			},
+			setStep: function () {
+				var pane = popup.parent();
+				pane.find('.mf-dialog-add').text(rcmail.gettext('mailfilter.move'));
+				pane.find('.mf-dialog-cancel').text(rcmail.gettext('close'));
+			},
+			done: function (result) {
 				popup.dialog('close');
+				if (result && result.moved) {
+					refresh(result.current);
+				}
 			}
 		});
 		load().then(view.load, function (e) { view.fail(e.message); }).then(queueFit);

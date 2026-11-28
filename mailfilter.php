@@ -68,6 +68,8 @@ class mailfilter extends rcube_plugin
 		$this->register_action('plugin.mailfilter.message', [$this, 'message_action']);
 		$this->register_action('plugin.mailfilter.addrule', [$this, 'addrule_action']);
 		$this->register_action('plugin.mailfilter.createfolder', [$this, 'createfolder_action']);
+		$this->register_action('plugin.mailfilter.candidates', [$this, 'candidates_action']);
+		$this->register_action('plugin.mailfilter.move', [$this, 'move_action']);
 
 		if ($rcmail->output->type === 'html' && in_array((string) $rcmail->action, ['', 'index', 'show'], true)) {
 			$this->mail_ui();
@@ -101,7 +103,7 @@ class mailfilter extends rcube_plugin
 			$this->include_stylesheet($skin . '/mail.css');
 		}
 		$rcmail->output->add_label('mailfilter.createrule', 'mailfilter.addrule', 'mailfilter.ruleadded',
-			'mailfilter.noresponse', 'cancel', 'close');
+			'mailfilter.noresponse', 'mailfilter.move', 'cancel', 'close');
 		$rcmail->output->set_env('mailfilter_rules_url', $rcmail->url(['_task' => 'settings', '_action' => 'plugin.mailfilter.rules']));
 	}
 
@@ -238,7 +240,7 @@ class mailfilter extends rcube_plugin
 
 		$storage = $rcmail->get_storage();
 		list($prefix, $delimiter) = $this->personal_namespace($storage);
-		$imap = $prefix . ($delimiter === '.' ? $name : str_replace('.', $delimiter, $name));
+		$imap = $this->imap_name($storage, $name);
 
 		if (!$storage->folder_exists($imap) && !$storage->create_folder($imap, true)) {
 			return $this->folder_error($this->gettext('foldercreatefailed'));
@@ -250,6 +252,16 @@ class mailfilter extends rcube_plugin
 		]);
 		$rcmail->output->show_message('mailfilter.foldercreated', 'confirmation');
 		$rcmail->output->send();
+	}
+
+	/** The IMAP name of a folder named as .mailfilter names it ('' is the inbox). */
+	private function imap_name($storage, $name)
+	{
+		if ($name === '') {
+			return 'INBOX';
+		}
+		list($prefix, $delimiter) = $this->personal_namespace($storage);
+		return $prefix . ($delimiter === '.' ? $name : str_replace('.', $delimiter, $name));
 	}
 
 	/**
@@ -453,6 +465,9 @@ class mailfilter extends rcube_plugin
 			// The message's folder as .mailfilter names it ('' for the inbox,
 			// null if unknown or not in the user's Maildir).
 			'folder'  => $folders === null ? null : $this->maildir_name($storage, $mbox),
+			// For moving messages afterwards (see candidates_action).
+			'mbox'    => $mbox,
+			'uid'     => $uid,
 			'folders' => $folders,
 			'rules'   => $rules,
 			'hash'    => hash('sha256', $rules),
@@ -496,29 +511,7 @@ class mailfilter extends rcube_plugin
 			return rcube_charset::clean(trim(str_replace(["\r", "\n"], ' ', (string) rcube_mime::decode_header($value))));
 		};
 
-		$lines = [];
-		foreach (MessageHeaders::lines($raw) as $line) {
-			list($name, $value) = $line;
-			if (in_array(strtolower($name), MessageHeaders::ADDRESS_HEADERS, true)) {
-				$shown = [];
-				foreach ($decode($value) as $a) {
-					$shown[] = $a['name'] !== '' ? $a['name'] . ' <' . $a['address'] . '>' : $a['address'];
-				}
-				$value = implode(', ', $shown);
-			} else {
-				$value = $text($value);
-			}
-			$lines[] = [rcube_charset::clean($name), $value];
-		}
-
-		$hasaddr = [];
-		foreach (MessageHeaders::HASADDR_HEADERS as $name) {
-			foreach ($addresses($name) as $a) {
-				$hasaddr[] = strtolower($a['address']);
-			}
-		}
-
-		return [
+		return array_merge([
 			'from'    => $addresses('from'),
 			'to'      => $addresses('to'),
 			'cc'      => $addresses('cc'),
@@ -526,9 +519,188 @@ class mailfilter extends rcube_plugin
 			'sender'  => $addresses('sender'),
 			'listId'  => $text(MessageHeaders::first($fields, 'list-id')),
 			'subject' => $text(MessageHeaders::first($fields, 'subject')),
-			'lines'   => $lines,
-			'hasaddr' => array_values(array_unique($hasaddr)),
-		];
+		], $this->maildrop_view($raw));
+	}
+
+	/**
+	 * How maildrop sees a message's headers (see message_headers()):
+	 * ['lines' => [[name, value], ...], 'hasaddr' => [address, ...]].
+	 */
+	private function maildrop_view($raw)
+	{
+		$fields = MessageHeaders::parse($raw);
+		$decode = function ($value) {
+			$out = [];
+			foreach ((array) rcube_mime::decode_address_list($value, null, true) as $a) {
+				$address = isset($a['mailto']) ? trim((string) $a['mailto']) : '';
+				if ($address === '' || strpos($address, '@') === false || isset($out[strtolower($address)])) {
+					continue;
+				}
+				$name = isset($a['name']) ? trim((string) $a['name']) : '';
+				$out[strtolower($address)] = rcube_charset::clean($name !== '' ? $name . ' <' . $address . '>' : $address);
+			}
+			return $out;
+		};
+
+		$lines = [];
+		foreach (MessageHeaders::lines($raw) as $line) {
+			list($name, $value) = $line;
+			if (in_array(strtolower($name), MessageHeaders::ADDRESS_HEADERS, true)) {
+				$value = implode(', ', $decode($value));
+			} else {
+				$value = rcube_charset::clean(trim(str_replace(["\r", "\n"], ' ', (string) rcube_mime::decode_header($value))));
+			}
+			$lines[] = [rcube_charset::clean($name), $value];
+		}
+
+		$hasaddr = [];
+		foreach (MessageHeaders::HASADDR_HEADERS as $name) {
+			$value = MessageHeaders::joined($fields, $name);
+			if ($value !== '') {
+				$hasaddr = array_merge($hasaddr, array_keys($decode($value)));
+			}
+		}
+
+		return ['lines' => $lines, 'hasaddr' => array_values(array_unique($hasaddr))];
+	}
+
+	/** Most messages candidates_action() sends for checking. */
+	const MAX_CANDIDATES = 200;
+
+	/** Most messages move_action() moves at once. */
+	const MAX_MOVE = 1000;
+
+	/**
+	 * AJAX, for the "Create rule" dialog after adding a rule: messages in
+	 * a folder that might match it, found by an IMAP search, with their
+	 * headers as maildrop sees them. The browser then checks each against
+	 * the rules (IMAP's substring search only narrows them down).
+	 *
+	 * _search: {"op": "and"|"or", "terms": [{"headers": [name, ...],
+	 * "text": string}, ...]}. A term matches if any of its headers contains
+	 * the text; terms are joined by op.
+	 */
+	public function candidates_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$fail = function () use ($rcmail) {
+			$rcmail->output->command('plugin.mailfilter_candidates_error', ['message' => $this->gettext('searchfailed')]);
+			$rcmail->output->send();
+		};
+
+		$mbox = (string) rcube_utils::get_input_value('_mbox', rcube_utils::INPUT_GET, true);
+		$skip = (string) rcube_utils::get_input_value('_uid', rcube_utils::INPUT_GET);
+		$search = json_decode((string) rcube_utils::get_input_value('_search', rcube_utils::INPUT_GET, true), true);
+		$criteria = $this->search_criteria($search);
+		if ($mbox === '' || $criteria === null) {
+			return $fail();
+		}
+
+		$storage = $rcmail->get_storage();
+		if (!$storage->check_connection()) {
+			return $fail();
+		}
+		// The connection's own search: rcube_imap::search() would replace
+		// the message list's search.
+		$charset = preg_match('/[\x80-\xff]/', $criteria) ? 'CHARSET UTF-8 ' : '';
+		$index = $storage->conn->search($mbox, $charset . 'UNDELETED ' . $criteria, true);
+		if (!$index || $index->is_error()) {
+			return $fail();
+		}
+		$uids = array_values(array_filter(array_map('strval', (array) $index->get()), function ($u) use ($skip) {
+			return $u !== $skip;
+		}));
+		// The newest first.
+		rsort($uids, SORT_NUMERIC);
+		$total = count($uids);
+
+		$storage->set_folder($mbox);
+		$messages = [];
+		foreach (array_slice($uids, 0, self::MAX_CANDIDATES) as $uid) {
+			$raw = $storage->get_raw_headers($uid);
+			if (is_string($raw) && trim($raw) !== '') {
+				$messages[] = ['uid' => $uid] + $this->maildrop_view(substr($raw, 0, self::MAX_HEADER_BYTES));
+			}
+		}
+
+		$rcmail->output->command('plugin.mailfilter_candidates', [
+			'total'    => $total,
+			'messages' => $messages,
+		]);
+		$rcmail->output->send();
+	}
+
+	/** An IMAP SEARCH key for a search from the dialog (see candidates_action), or null. */
+	private function search_criteria($search)
+	{
+		if (!is_array($search) || !isset($search['terms']) || !is_array($search['terms']) || !$search['terms']
+			|| count($search['terms']) > 20) {
+			return null;
+		}
+		$or = function ($keys) {
+			// OR takes two keys: OR a (OR b c).
+			$out = array_pop($keys);
+			while ($keys) {
+				$out = 'OR ' . array_pop($keys) . ' ' . $out;
+			}
+			return $out;
+		};
+		$terms = [];
+		foreach ($search['terms'] as $term) {
+			$text = isset($term['text']) ? (string) $term['text'] : '';
+			$headers = isset($term['headers']) && is_array($term['headers']) ? $term['headers'] : [];
+			if ($text === '' || strlen($text) > 500 || !$headers || count($headers) > 4 || preg_match('/[\r\n]/', $text)) {
+				return null;
+			}
+			$keys = [];
+			foreach ($headers as $h) {
+				if (!is_string($h) || !preg_match('/^[A-Za-z][A-Za-z0-9-]*$/', $h)) {
+					return null;
+				}
+				$keys[] = 'HEADER ' . $h . ' ' . rcube_imap_generic::escape($text);
+			}
+			$terms[] = count($keys) > 1 ? '(' . $or($keys) . ')' : $keys[0];
+		}
+		$op = isset($search['op']) && $search['op'] === 'or' ? 'or' : 'and';
+		return $op === 'or' && count($terms) > 1 ? '(' . $or($terms) . ')' : '(' . implode(' ', $terms) . ')';
+	}
+
+	/**
+	 * AJAX, for the "Create rule" dialog: moves messages (_uids, from
+	 * _mbox) to a folder named as .mailfilter names it (_folder).
+	 */
+	public function move_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$fail = function () use ($rcmail) {
+			$rcmail->output->command('plugin.mailfilter_move_error', ['message' => $this->gettext('movefailed')]);
+			$rcmail->output->send();
+		};
+		if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+			return $fail();
+		}
+
+		$mbox = (string) rcube_utils::get_input_value('_mbox', rcube_utils::INPUT_POST, true);
+		$folder = (string) rcube_utils::get_input_value('_folder', rcube_utils::INPUT_POST, true);
+		$uids = array_values(array_filter(explode(',', (string) rcube_utils::get_input_value('_uids', rcube_utils::INPUT_POST)), 'strlen'));
+		if ($mbox === '' || !$uids || count($uids) > self::MAX_MOVE || preg_grep('/^\d+$/', $uids, PREG_GREP_INVERT)
+			|| ($folder !== '' && !preg_match('/^[^.\/"\\\\$\r\n]+(\.[^.\/"\\\\$\r\n]+)*$/', $folder))) {
+			return $fail();
+		}
+
+		$storage = $rcmail->get_storage();
+		$target = $this->imap_name($storage, $folder);
+		if ($target === $mbox || !$storage->folder_exists($target) || !$storage->move_message($uids, $target, $mbox)) {
+			return $fail();
+		}
+
+		// Update the unread counts shown in the folder list.
+		foreach ([$mbox, $target] as $f) {
+			$rcmail->output->command('set_unread_count', $f, (int) $storage->count($f, 'UNSEEN', true), $f === 'INBOX');
+		}
+		$rcmail->output->command('plugin.mailfilter_moved', ['count' => count($uids)]);
+		$rcmail->output->show_message('mailfilter.moved', 'confirmation', ['count' => count($uids)]);
+		$rcmail->output->send();
 	}
 
 	/**

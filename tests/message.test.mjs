@@ -11,6 +11,8 @@ import { domainOf, suggestedFolder, domainAndParents, suggestions, rowTest, rule
 import { sectionChoices, matchSection, suggestedSectionName, addRule, sectionNameProblem } from '../js/message/sections.js';
 import { readVisual } from '../js/visual/model.js';
 import { messageOf, patternResult, testResult, conditionResult, deliver, topLevelOf } from '../js/message/matcher.js';
+import { searchFor, movable } from '../js/message/move.js';
+import { placeRule } from '../js/message/sections.js';
 
 const bundle = readFileSync(new URL('../message.min.js', import.meta.url), 'utf8');
 const editorBundle = readFileSync(new URL('../editor.min.js', import.meta.url), 'utf8');
@@ -281,13 +283,42 @@ test('deliver: rules that cannot be checked are reported', () => {
 	assert.equal(r.unknown[0], d.items[0]);
 });
 
+// --- move.js: other messages the new rule applies to ----------------------------
+
+test('searchFor', () => {
+	const h = (header, match, value, negate = false) => ({ type: 'header', header, match, value, negate });
+	assert.deepEqual(searchFor({ op: 'and', tests: [h('From', 'domain', 'shop.example.com')] }),
+		{ op: 'and', terms: [{ headers: ['From'], text: 'shop.example.com' }] });
+	assert.deepEqual(searchFor({ op: 'and', tests: [{ type: 'sentTo', address: 'a@b.com', negate: false }, h('Subject', 'regex', 'x.*y')] }),
+		{ op: 'and', terms: [{ headers: ['To', 'Cc', 'Resent-To', 'Resent-Cc'], text: 'a@b.com' }] }, 'and: the searchable tests are enough');
+	assert.equal(searchFor({ op: 'or', tests: [h('From', 'domain', 'a.com'), h('Subject', 'regex', 'x.*y')] }), null, 'or: all must be searchable');
+	assert.deepEqual(searchFor({ op: 'or', tests: [h('From', 'domain', 'a.com'), h('List-Id', 'contains', '<l.org>')] }),
+		{ op: 'or', terms: [{ headers: ['From'], text: 'a.com' }, { headers: ['List-Id'], text: '<l.org>' }] });
+	assert.equal(searchFor({ op: 'and', tests: [h('From', 'domain', 'a.com', true)] }), null, 'not: nothing to search for');
+	assert.equal(searchFor({ op: 'and', tests: [{ type: 'pattern', pattern: 'x', flags: '', negate: false }] }), null);
+});
+
+test('movable: only messages the new rule would deliver', () => {
+	const { doc, item } = placeRule(fixture, fromDomain('shop.example.com'), toFolder('Shopping.Deals'), { section: 4, before: 7 });
+	assert.equal(doc.items[7], item, 'above the existing shop rule');
+	const m = (uid, from, subject = 'Hi') => ({ uid, ...headers({ from: [addr(from)], subject }) });
+	assert.deepEqual(movable(doc, item, [
+		m('1', 'a@shop.example.com'),
+		m('2', 'me@example.com'), // the first rule sends it to the inbox
+		m('3', 'b@shop.example.com', 'Beer52'),
+		m('4', 'c@notshop.example.com'), // found by the substring search, but no match
+	]), ['1', '3']);
+	const later = placeRule(fixture, fromDomain('shop.example.com'), toFolder('Shopping.Deals'), { section: 4 });
+	assert.deepEqual(movable(later.doc, later.item, [m('1', 'a@shop.example.com')]), [], 'the existing rule catches it first');
+});
+
 // --- The dialog (message.min.js) ------------------------------------------------
 
 function dialog() {
 	const dom = new JSDOM('<div id="d"></div>', { runScripts: 'outside-only', pretendToBeVisual: true });
 	const { window } = dom;
 	window.eval(bundle);
-	const calls = { save: [], create: [], reload: 0, done: 0, can: [], handoff: [] };
+	const calls = { save: [], create: [], reload: 0, done: 0, can: [], handoff: [], steps: [], candidates: [], move: [], result: null };
 	const host = {
 		saveResult: () => Promise.resolve({ hash: 'h2' }),
 		save(text, hash) { calls.save.push({ text, hash }); return host.saveResult(); },
@@ -298,8 +329,13 @@ function dialog() {
 			return Promise.resolve();
 		},
 		openRules(h) { calls.handoff.push(plain(h)); },
+		candidatesResult: () => Promise.resolve({ total: 0, messages: [] }),
+		candidates(mbox, uid, search) { calls.candidates.push(plain({ mbox, uid, search })); return host.candidatesResult(); },
+		moveResult: () => Promise.resolve({ count: 1 }),
+		move(mbox, uids, folder) { calls.move.push(plain({ mbox, uids, folder })); return host.moveResult(); },
+		setStep(step) { calls.steps.push(step); },
 		setCanSubmit(b) { calls.can.push(b); },
-		done() { calls.done++; },
+		done(result) { calls.done++; calls.result = result ? plain(result) : null; },
 	};
 	const el = window.document.getElementById('d');
 	const view = window.MailfilterMessage.open(el, host);
@@ -578,6 +614,95 @@ test('dialog: earlier rules that cannot be checked', async () => {
 	assert.match(d.$('.mf-dialog-shadow-unknown').textContent, /1 rule before the new rule can't be checked here/);
 });
 
+test('dialog: after adding, move this message and others the rule applies to', async () => {
+	const d = dialog();
+	await d.open(data({ mbox: 'INBOX', uid: '42', headers: headers({ from: [addr('deals@shop.example.com')] }) }));
+	d.type(d.$('#mf-dialog-folder'), 'Shopping/Deals');
+	await d.settle();
+	d.$('.mf-dialog-move-above').click();
+	await d.settle();
+	let found;
+	d.host.candidatesResult = () => new Promise((r) => { found = r; });
+	await d.view.submit();
+	await d.settle();
+	assert.equal(d.calls.save.length, 1);
+	assert.equal(d.calls.done, 0, 'still open');
+	assert.deepEqual(d.calls.steps, ['move']);
+	assert.deepEqual(d.calls.candidates, [{ mbox: 'INBOX', uid: '42', search: { op: 'and', terms: [{ headers: ['From'], text: 'shop.example.com' }] } }]);
+	assert.match(d.el.textContent, /Rule added\./);
+	assert.equal(d.$('#mf-dialog-move-this').checked, true);
+	assert.match(d.$('label[for=mf-dialog-move-this]').textContent, /Move this message to Shopping › Deals/);
+	assert.match(d.el.textContent, /Looking for other messages in Inbox/);
+	assert.equal(d.canSubmit(), true);
+
+	const m = (uid, from) => ({ uid, ...headers({ from: [addr(from)] }) });
+	found({ total: 3, messages: [m('7', 'a@shop.example.com'), m('8', 'me@example.com'), m('9', 'b@shop.example.com')] });
+	await d.settle();
+	assert.match(d.$('label[for=mf-dialog-move-others]').textContent, /Also move 2 other messages in Inbox that this rule now sends to Shopping › Deals/);
+	assert.equal(d.$('#mf-dialog-move-others').checked, false);
+	d.$('#mf-dialog-move-others').click();
+	await d.settle();
+	await d.view.submit();
+	await d.settle();
+	assert.deepEqual(d.calls.move, [{ mbox: 'INBOX', uids: ['42', '7', '9'], folder: 'Shopping.Deals' }]);
+	assert.deepEqual(d.calls.result, { moved: 3, current: true });
+});
+
+test('dialog: after adding, only the others, and nothing ticked', async () => {
+	const d = dialog();
+	await d.open(data({ mbox: 'INBOX', uid: '42', folder: '', headers: headers({ from: [addr('x@new.example')] }) }));
+	d.type(d.$('#mf-dialog-folder'), 'Junk');
+	await d.settle();
+	d.host.candidatesResult = () => Promise.resolve({ total: 450, messages: [{ uid: '5', ...headers({ from: [addr('y@new.example')] }) }] });
+	await d.view.submit();
+	await d.settle();
+	assert.match(d.el.textContent, /Only the newest 1 of 450 possible matches were checked/);
+	d.$('#mf-dialog-move-this').click();
+	await d.settle();
+	assert.equal(d.canSubmit(), false, 'nothing ticked');
+	d.$('#mf-dialog-move-others').click();
+	await d.settle();
+	await d.view.submit();
+	await d.settle();
+	assert.deepEqual(d.calls.move, [{ mbox: 'INBOX', uids: ['5'], folder: 'Junk' }]);
+	assert.deepEqual(d.calls.result, { moved: 1, current: false });
+});
+
+test('dialog: after adding, no others found, a search error, a move error', async () => {
+	const d = dialog();
+	await d.open(data({ mbox: 'INBOX', uid: '42', folder: '' }));
+	d.type(d.$('#mf-dialog-folder'), 'Junk');
+	await d.settle();
+	await d.view.submit();
+	await d.settle();
+	assert.match(d.el.textContent, /No other messages in Inbox would go to Junk with this rule/);
+	d.host.moveResult = () => Promise.reject(new d.window.Error('The messages could not be moved.'));
+	await d.view.submit();
+	await d.settle();
+	assert.match(d.$('.mf-dialog-error').textContent, /could not be moved/);
+	assert.equal(d.calls.done, 0);
+
+	const e = dialog();
+	await e.open(data({ mbox: 'INBOX', uid: '42', folder: '' }));
+	e.type(e.$('#mf-dialog-folder'), 'Junk');
+	await e.settle();
+	e.host.candidatesResult = () => Promise.reject(new e.window.Error('Could not look for other messages like this one.'));
+	await e.view.submit();
+	await e.settle();
+	assert.match(e.el.textContent, /Could not look for other messages/);
+	assert.equal(e.$('#mf-dialog-move-this').checked, true, 'this message can still be moved');
+});
+
+test('dialog: a message already in the rule\'s folder: nothing to move', async () => {
+	const d = dialog();
+	await d.open(data({ mbox: 'Junk', uid: '42', folder: 'Junk' }));
+	await d.view.submit();
+	await d.settle();
+	assert.equal(d.calls.done, 1);
+	assert.deepEqual(d.calls.result, { moved: 0 });
+	assert.deepEqual(d.calls.candidates, []);
+});
+
 test('dialog: a load error is shown', async () => {
 	const d = dialog();
 	d.view.fail('Could not read this message.');
@@ -599,6 +724,8 @@ function mail(env = {}) {
 	const visited = [];
 	const inserted = [];
 	const commanded = [];
+	const listed = [];
+	const framed = [];
 	const tree = new Map([['INBOX', {}], ['Shopping', {}]]);
 	let selection = null;
 	let dialog = null;
@@ -624,6 +751,8 @@ function mail(env = {}) {
 		http_get: (action, params) => { requests.push({ action, params, method: 'GET' }); },
 		http_post: (action, params) => { requests.push({ action, params, method: 'POST' }); },
 		location_href: (url) => visited.push(url),
+		list_mailbox: (mbox, page) => listed.push([mbox, page]),
+		show_contentframe: (show) => framed.push(show),
 		command: (...args) => { commanded.push(args.slice(0, 2)); return false; },
 		// Roundcube's folder list widget, as far as mail.js uses it.
 		treelist: {
@@ -640,6 +769,10 @@ function mail(env = {}) {
 			const add = window.document.createElement('button');
 			add.className = buttons[0]['class'];
 			add.disabled = buttons[0].disabled;
+			add.textContent = buttons[0].text;
+			const cancel = window.document.createElement('button');
+			cancel.className = buttons[1]['class'];
+			cancel.textContent = buttons[1].text;
 			dialog = {
 				body, title, buttons, options, add, closed: false,
 				set: {},
@@ -649,7 +782,13 @@ function mail(env = {}) {
 					if (cmd === 'widget') return { outerHeight: () => 300 }; // title bar and buttons: 300 - 200
 				},
 				height: () => 200,
-				parent: () => ({ find: (sel) => ({ prop: (k, v) => { if (sel === '.mf-dialog-add') add[k] = v; } }) }),
+				cancel,
+				parent: () => ({
+					find: (sel) => {
+						const el = sel === '.mf-dialog-add' ? add : sel === '.mf-dialog-cancel' ? cancel : null;
+						return { prop: (k, v) => { if (el) el[k] = v; }, text: (t) => { if (el) el.textContent = t; } };
+					},
+				}),
 				remove: () => body.remove(),
 			};
 			return dialog;
@@ -660,7 +799,7 @@ function mail(env = {}) {
 	const settle = () => new Promise((r) => window.setTimeout(r, 25));
 	const cmd = () => commands['plugin.mailfilter.createrule'];
 	return {
-		window, cmd, requests, visited, fire, settle, inserted, commanded, tree,
+		window, cmd, requests, visited, fire, settle, inserted, commanded, tree, listed, framed,
 		dialog: () => dialog,
 		select: (uid) => { selection = uid; (listHandlers.select || []).forEach((fn) => fn()); },
 	};
@@ -780,6 +919,41 @@ test('mail.js: a created folder, and its parents, appear in the folder list', ()
 	const env = m.window.rcmail.env;
 	assert.deepEqual(plain(env.mailboxes_list), ['INBOX', 'Shopping', 'Shopping.Shop', 'Shopping.Cheese', 'Work', 'Hobbies', 'Hobbies.Caf&AOk-']);
 	assert.deepEqual(plain(env.mailboxes['Hobbies.Caf&AOk-']), { id: 'Hobbies.Caf&AOk-', name: 'Café', virtual: false });
+});
+
+test('mail.js: after adding, find and move messages, then refresh the list', async () => {
+	const m = mail();
+	m.select('42');
+	m.cmd().fn();
+	m.fire('plugin.mailfilter_message', data({ mbox: 'INBOX', uid: '42', folder: '', headers: headers({ from: [addr('x@new.example')] }) }));
+	await m.settle();
+	const input = m.dialog().body.querySelector('#mf-dialog-folder');
+	input.value = 'Junk';
+	input.dispatchEvent(new m.window.Event('input', { bubbles: true }));
+	await m.settle();
+	m.dialog().buttons[0].click();
+	await m.settle();
+	m.fire('plugin.mailfilter_saved', { hash: 'h2' });
+	await m.settle();
+	assert.equal(m.dialog().closed, false);
+	assert.equal(m.dialog().add.textContent, 'mailfilter.move');
+	assert.equal(m.dialog().cancel.textContent, 'close');
+	const search = m.requests.at(-1);
+	assert.equal(search.action, 'plugin.mailfilter.candidates');
+	assert.deepEqual(JSON.parse(search.params._search), { op: 'and', terms: [{ headers: ['From'], text: 'new.example' }] });
+	assert.equal(search.params._mbox, 'INBOX');
+	m.fire('plugin.mailfilter_candidates', { total: 1, messages: [{ uid: '5', ...headers({ from: [addr('y@new.example')] }) }] });
+	await m.settle();
+	m.dialog().body.querySelector('#mf-dialog-move-others').click();
+	await m.settle();
+	m.dialog().buttons[0].click();
+	await m.settle();
+	assert.deepEqual(plain(m.requests.at(-1)), { action: 'plugin.mailfilter.move', params: { _mbox: 'INBOX', _uids: '42,5', _folder: 'Junk' }, method: 'POST' });
+	m.fire('plugin.mailfilter_moved', { count: 2 });
+	await m.settle();
+	assert.equal(m.dialog().closed, true);
+	assert.deepEqual(m.framed, [false], 'the moved message is no longer shown');
+	assert.deepEqual(m.listed, [['INBOX', 1]]);
 });
 
 test('mail.js: a conflict reloads the rules', async () => {
