@@ -551,3 +551,33 @@ html.dark-mode .mf-dialog-preview summary { color: #a8b4b8; }
 html.dark-mode .mf-dialog-note, html.dark-mode .mf-dialog-hint, html.dark-mode .mf-dialog-loading { color: #a8b4b8; }
 html.dark-mode .mf-dialog-notice { background: #3b3214; color: #f2d98a; }
 html.dark-mode .mf-dialog-error { background: #4a2125; color: #ffa198; }
+
+/* --- "Run rules" dialog (mail view) ----------------------------------- */
+
+.mf-run-dialog { min-height: 6em; }
+.mf-run-scope { border: 0; padding: 0; margin: 0 0 .8em; min-width: 0; }
+.mf-run-scope legend { font-size: inherit; width: auto; margin-bottom: .3em; }
+.mf-run-scope label { display: block; margin: 0 0 .2em; font-weight: normal; }
+.mf-run-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; margin: 0 0 .8em; }
+.mf-run-progress progress { flex: 1 1 10em; }
+.mf-run-progress .btn, .mf-run-progress .button { margin: 0; }
+.mf-run-groups { width: 100%; border-collapse: collapse; }
+.mf-run-groups td { padding: .35em .4em; border-top: 1px solid #e3e7ea; vertical-align: top; }
+.mf-run-count { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 5em; }
+.mf-run-show { width: 4em; text-align: right; }
+.mf-run-move .mf-run-what { font-weight: 600; }
+.mf-run-here, .mf-run-none, .mf-run-forward, .mf-run-discard, .mf-run-unknown { color: #555; }
+.mf-run-note { font-weight: normal; color: #9a6700; }
+.mf-run-toggle { border: 0; background: none; padding: 0; color: #0b6ec4; cursor: pointer; font: inherit; }
+.mf-run-toggle:hover { text-decoration: underline; }
+.mf-run-messages td { border-top: 0; padding-top: 0; }
+.mf-run-list { list-style: none; margin: 0; padding: 0 0 0 1em; font-size: 92%; max-height: 16em; overflow-y: auto; }
+.mf-run-list li { display: grid; grid-template-columns: 6.5em 12em 1fr; gap: .6em; padding: .1em 0; }
+.mf-run-list li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-run-date { color: #555; }
+.mf-run-list .mf-run-more { display: block; color: #555; }
+html.dark-mode .mf-run-groups td { border-top-color: #3c474e; }
+html.dark-mode .mf-run-here, html.dark-mode .mf-run-none, html.dark-mode .mf-run-forward, html.dark-mode .mf-run-discard,
+html.dark-mode .mf-run-unknown, html.dark-mode .mf-run-date, html.dark-mode .mf-run-list .mf-run-more { color: #a8b4b8; }
+html.dark-mode .mf-run-toggle { color: #5fb3f9; }
+html.dark-mode .mf-run-note { color: #e3b341; }

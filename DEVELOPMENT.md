@@ -8,8 +8,8 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | Path | What it is |
 | --- | --- |
 | `mailfilter.php` | The plugin. |
-| `mail.js` | Mail-view script: the "Create rule" toolbar button, its dialog, and the dialog's requests to the server. |
-| `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), choosing and placing the section (`sections.js`), running the rules against the message (`matcher.js`), and finding other messages to move (`move.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
+| `mail.js` | Mail-view script: the "Create rule" and "Run rules" buttons, their dialogs, and the dialogs' requests to the server. |
+| `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), choosing and placing the section (`sections.js`), running the rules against the message (`matcher.js`), and finding other messages to move (`move.js`). Also the "Run rules" dialog (`run.jsx`) and its logic (`scan.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
 | `lib/MessageHeaders.php` | Splits a message's raw headers into fields, unfolded as maildrop does (used by the dialog). |
 | `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); the "unsaved changes" warning on leaving; creating folders. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
@@ -23,7 +23,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `js/visual/view.jsx` | The visual view, its forms, and moving things (Preact; SortableJS for drag and drop). |
 | `editor.min.js`, `message.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
 | `mailfilter.css` | Editor and dialog styles (light, and Elastic's dark mode). |
-| `skins/*/mail.css` | The "Create rule" button's icon in each skin. |
+| `skins/*/mail.css` | The "Create rule" and "Run rules" buttons' icons in each skin. |
 | `bin/mailfilter-rules` | The sudo helper, which also runs maildrop's own check before saving. |
 | `tests/cases.mjs` | Test cases. |
 | `tests/corpus.json` | Test cases plus maildrop's verdict on each. **Generated**; see below. |
@@ -81,6 +81,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
+| `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, and `mail.js`'s command. |
 | `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, moving messages afterwards, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
 
 **What the tests can't check.** jsdom has no layout and can't perform drag
@@ -270,6 +271,38 @@ posts the whole new file with that hash (`plugin.mailfilter.addrule`).
   `mail.js` adds the new folder (and any parents) to it with Roundcube's
   tree widget (`rcmail.treelist.insert`), and to `env.mailboxes` for "Move
   to" menus.
+
+## "Run rules"
+
+The **Run rules** button sits next to Select / Threads / Options above the
+message list (the `listcontrols` template container). It checks the
+folder's messages, or the selected ones if there are several, against the
+rules, and shows what the rules would do. It changes nothing yet; moving
+comes in the next phase.
+
+- `scan_action()` lists the folder's message UIDs and reads the rules.
+  `scanheaders_action()` then returns batches of 200 with their headers as
+  maildrop sees them, plus sender, subject and date to show. Each batch is
+  one IMAP `UID FETCH … (BODY.PEEK[HEADER])`, whose raw headers Roundcube
+  keeps in `->bodypart['HEADER']`. Fetching only some header fields
+  (`HEADER.FIELDS`) isn't possible this way: Roundcube parses those and
+  drops the raw text.
+- To keep the batches small, the browser sends the names of the headers
+  the rules look at (`neededHeaders()` in `scan.js`), and the server leaves
+  out the rest. If any pattern doesn't start with `^Name:`, it could look at
+  any header, so all are sent.
+- Each message is run through the same matcher as the Create rule dialog,
+  and grouped (`outcome()` in `scan.js`). **Move** applies only when a rule
+  delivers to a folder other than the one the message is in, including a
+  rule that delivers to the Inbox. Messages no rule delivers stay where they
+  are: maildrop would leave them in the inbox, but they've been filed
+  already. Messages a rule forwards or discards are listed, never acted on.
+  Messages where an earlier rule can't be checked are left alone.
+- The scan runs one batch at a time with progress. **Stop**, changing
+  between the selection and the whole folder, or closing the dialog
+  abandons the batch in flight.
+- It's off in searches across several folders, where the list has no
+  single folder.
 
 ## Another maildrop version
 

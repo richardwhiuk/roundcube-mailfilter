@@ -6,3 +6,13 @@
 	background-position: center 2px;
 	background-size: 24px 24px;
 }
+
+/* "Run rules" in the message list's controls: a text link. */
+#listcontrols a.runrules {
+	display: inline-block;
+	margin-left: 8px;
+	text-decoration: none;
+}
+#listcontrols a.runrules.disabled {
+	opacity: .4;
+}

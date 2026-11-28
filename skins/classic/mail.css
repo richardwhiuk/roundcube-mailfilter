@@ -14,3 +14,13 @@
 #messagetoolbar a.button.mailfilter.disabled {
 	opacity: .35;
 }
+
+/* "Run rules" in the message list footer's controls: a text link. */
+#listcontrols a.runrules {
+	display: inline-block;
+	margin: 0 8px;
+	text-decoration: none;
+}
+#listcontrols a.runrules.disabled {
+	opacity: .4;
+}

@@ -70,13 +70,18 @@ class mailfilter extends rcube_plugin
 		$this->register_action('plugin.mailfilter.createfolder', [$this, 'createfolder_action']);
 		$this->register_action('plugin.mailfilter.candidates', [$this, 'candidates_action']);
 		$this->register_action('plugin.mailfilter.move', [$this, 'move_action']);
+		$this->register_action('plugin.mailfilter.scan', [$this, 'scan_action']);
+		$this->register_action('plugin.mailfilter.scanheaders', [$this, 'scanheaders_action']);
 
 		if ($rcmail->output->type === 'html' && in_array((string) $rcmail->action, ['', 'index', 'show'], true)) {
 			$this->mail_ui();
 		}
 	}
 
-	/** Adds the "Create rule" toolbar button to the message list and view. */
+	/**
+	 * Adds the "Create rule" toolbar button to the message list and view,
+	 * and "Run rules" next to Select / Threads / Options in the list.
+	 */
 	private function mail_ui()
 	{
 		$rcmail = rcmail::get_instance();
@@ -95,6 +100,18 @@ class mailfilter extends rcube_plugin
 			'innerclass' => 'inner',
 		], 'toolbar');
 
+		if ((string) $rcmail->action !== 'show') {
+			$this->add_button([
+				'type'       => 'link',
+				'command'    => 'plugin.mailfilter.runrules',
+				'label'      => 'mailfilter.runrules',
+				'title'      => 'mailfilter.runrulestitle',
+				'class'      => 'runrules disabled',
+				'classact'   => 'runrules',
+				'innerclass' => 'inner',
+			], 'listcontrols');
+		}
+
 		$this->include_script('message.min.js');
 		$this->include_script('mail.js');
 		$this->include_stylesheet('mailfilter.css');
@@ -103,7 +120,7 @@ class mailfilter extends rcube_plugin
 			$this->include_stylesheet($skin . '/mail.css');
 		}
 		$rcmail->output->add_label('mailfilter.createrule', 'mailfilter.addrule', 'mailfilter.ruleadded',
-			'mailfilter.noresponse', 'mailfilter.move', 'cancel', 'close');
+			'mailfilter.noresponse', 'mailfilter.move', 'mailfilter.runrules', 'cancel', 'close');
 		$rcmail->output->set_env('mailfilter_rules_url', $rcmail->url(['_task' => 'settings', '_action' => 'plugin.mailfilter.rules']));
 	}
 
@@ -526,7 +543,7 @@ class mailfilter extends rcube_plugin
 	 * How maildrop sees a message's headers (see message_headers()):
 	 * ['lines' => [[name, value], ...], 'hasaddr' => [address, ...]].
 	 */
-	private function maildrop_view($raw)
+	private function maildrop_view($raw, $only = null)
 	{
 		$fields = MessageHeaders::parse($raw);
 		$decode = function ($value) {
@@ -545,6 +562,10 @@ class mailfilter extends rcube_plugin
 		$lines = [];
 		foreach (MessageHeaders::lines($raw) as $line) {
 			list($name, $value) = $line;
+			// Only the headers the rules look at, if they are known.
+			if ($only !== null && !in_array(strtolower($name), $only, true)) {
+				continue;
+			}
 			if (in_array(strtolower($name), MessageHeaders::ADDRESS_HEADERS, true)) {
 				$value = implode(', ', $decode($value));
 			} else {
@@ -562,6 +583,128 @@ class mailfilter extends rcube_plugin
 		}
 
 		return ['lines' => $lines, 'hasaddr' => array_values(array_unique($hasaddr))];
+	}
+
+	/** Most messages scanheaders_action() returns at once. */
+	const SCAN_BATCH = 200;
+
+	/**
+	 * AJAX, for "Run rules": the messages in a folder (UIDs, oldest
+	 * first), the user's rules and folders, and the folder as .mailfilter
+	 * names it ('' for the inbox, null if it isn't in the user's Maildir).
+	 */
+	public function scan_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$fail = function ($label) use ($rcmail) {
+			$rcmail->output->command('plugin.mailfilter_scan_error', ['message' => $this->gettext($label)]);
+			$rcmail->output->send();
+		};
+
+		$mbox = (string) rcube_utils::get_input_value('_mbox', rcube_utils::INPUT_GET, true);
+		$storage = $rcmail->get_storage();
+		if ($mbox === '' || !$storage->check_connection()) {
+			return $fail('searchfailed');
+		}
+		$index = $storage->conn->search($mbox, 'UNDELETED', true);
+		if (!$index || $index->is_error()) {
+			return $fail('searchfailed');
+		}
+		$uids = array_map('intval', (array) $index->get());
+		sort($uids, SORT_NUMERIC);
+
+		$result = $this->run_helper('read');
+		if ($result === null) {
+			return $fail('invaliduser');
+		}
+		if ($result['code'] !== 0) {
+			$this->log_failure('read', $result);
+			return $fail('readfailed');
+		}
+		if (!mb_check_encoding($result['stdout'], 'UTF-8')) {
+			return $fail('notutf8');
+		}
+
+		$rcmail->output->command('plugin.mailfilter_scan', [
+			'uids'    => $uids,
+			'folder'  => $this->maildir_name($storage, $mbox),
+			'folders' => $this->maildir_folders(),
+			'rules'   => $result['stdout'],
+		]);
+		$rcmail->output->send();
+	}
+
+	/**
+	 * AJAX, for "Run rules": a batch of messages (_uids, in _mbox) with
+	 * their headers as maildrop sees them, and the sender, subject and date
+	 * to show. _fields: a JSON list of the (lower-case) header names the
+	 * rules look at, or null for all; other header lines aren't sent.
+	 */
+	public function scanheaders_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$fail = function () use ($rcmail) {
+			$rcmail->output->command('plugin.mailfilter_scanheaders_error', ['message' => $this->gettext('searchfailed')]);
+			$rcmail->output->send();
+		};
+
+		$mbox = (string) rcube_utils::get_input_value('_mbox', rcube_utils::INPUT_POST, true);
+		$uids = array_values(array_filter(explode(',', (string) rcube_utils::get_input_value('_uids', rcube_utils::INPUT_POST)), 'strlen'));
+		$only = json_decode((string) rcube_utils::get_input_value('_fields', rcube_utils::INPUT_POST, true), true);
+		if ($mbox === '' || !$uids || count($uids) > self::SCAN_BATCH || preg_grep('/^\d+$/', $uids, PREG_GREP_INVERT)) {
+			return $fail();
+		}
+		if (is_array($only)) {
+			$only = array_values(array_filter(array_map('strtolower', array_filter($only, 'is_string')), function ($h) {
+				return preg_match('/^[a-z][a-z0-9-]*$/', $h);
+			}));
+		} else {
+			$only = null;
+		}
+
+		$storage = $rcmail->get_storage();
+		if (!$storage->check_connection()) {
+			return $fail();
+		}
+		// One FETCH for the whole batch. The raw header block of each
+		// message is in ->bodypart['HEADER'] (see rcube_imap_generic::fetch).
+		$raw = [];
+		$fetched = $storage->conn->fetch($mbox, implode(',', $uids), true, ['BODY.PEEK[HEADER]']);
+		if (is_array($fetched)) {
+			foreach ($fetched as $m) {
+				if (isset($m->uid, $m->bodypart['HEADER'])) {
+					$raw[(string) $m->uid] = (string) $m->bodypart['HEADER'];
+				}
+			}
+		} else {
+			// Fall back to one message at a time.
+			$storage->set_folder($mbox);
+			foreach ($uids as $uid) {
+				$h = $storage->get_raw_headers($uid);
+				if (is_string($h)) {
+					$raw[$uid] = $h;
+				}
+			}
+		}
+
+		$messages = [];
+		foreach ($uids as $uid) {
+			if (!isset($raw[$uid]) || trim($raw[$uid]) === '') {
+				continue;
+			}
+			$headers = substr($raw[$uid], 0, self::MAX_HEADER_BYTES);
+			$fields = MessageHeaders::parse($headers);
+			$from = (array) rcube_mime::decode_address_list(MessageHeaders::joined($fields, 'from'), 1, true);
+			$from = $from ? array_values($from)[0] : [];
+			$messages[] = ['uid' => $uid] + $this->maildrop_view($headers, $only) + [
+				'from'    => rcube_charset::clean(!empty($from['name']) ? $from['name'] : (isset($from['mailto']) ? $from['mailto'] : '')),
+				'subject' => rcube_charset::clean(trim((string) rcube_mime::decode_header(MessageHeaders::first($fields, 'subject')))),
+				'date'    => rcube_charset::clean(MessageHeaders::first($fields, 'date')),
+			];
+		}
+
+		$rcmail->output->command('plugin.mailfilter_scanheaders', ['messages' => $messages]);
+		$rcmail->output->send();
 	}
 
 	/** Most messages candidates_action() sends for checking. */

@@ -4,3 +4,10 @@
 #toolbar-list-menu a.mailfilter:before {
 	content: "\f0b0";
 }
+
+/* "Run rules", next to Select / Threads / Options above the message list:
+   a magic-wand icon. */
+#messagelist-header .toolbar a.runrules:before,
+.toolbar a.runrules:before {
+	content: "\f0d0";
+}

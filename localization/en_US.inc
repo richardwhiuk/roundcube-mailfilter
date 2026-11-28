@@ -8,6 +8,8 @@ $labels['createrule'] = 'Create rule';
 $labels['createruletitle'] = 'Create a mail filter rule for messages like this one';
 $labels['addrule'] = 'Add rule';
 $labels['move'] = 'Move';
+$labels['runrules'] = 'Run rules';
+$labels['runrulestitle'] = 'Check the messages in this folder against your mail filter rules';
 
 $messages = [];
 $messages['savefailed'] = 'Could not save mail filter rules.';

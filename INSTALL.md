@@ -23,6 +23,8 @@ In the mail view, a **Create rule** button opens a dialog that adds a rule
 for mail like the selected message. It offers conditions from the message's
 headers (sender, domain, mailing list, the address it was sent to, subject),
 and puts the rule in the section of your rules that best fits its folder.
+A **Run rules** button above the message list checks a folder's messages
+against your rules and shows what they would do.
 
 Changes are checked before they are saved. The server checks again on save,
 then has maildrop itself check the new file before it replaces the old one. A

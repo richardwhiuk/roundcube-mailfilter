@@ -1,7 +1,9 @@
-// Entry point of message.min.js: the "Create rule" dialog shown in the mail
-// view. mail.js does the Roundcube side (button, dialog, requests).
+// Entry point of message.min.js: the "Create rule" and "Run rules" dialogs
+// shown in the mail view. mail.js does the Roundcube side (buttons,
+// dialogs, requests).
 
 import { mount } from './dialog.jsx';
+import { mountRun } from './run.jsx';
 import { setFolders, setFolderCreator } from '../visual/folders.js';
 
 window.MailfilterMessage = {
@@ -24,4 +26,15 @@ window.MailfilterMessage = {
 		return mount(el, host);
 	},
 	setFolders,
+};
+
+// The "Run rules" dialog (see run.jsx).
+window.MailfilterRun = {
+	/**
+	 * Shows the dialog's content in el. host: {
+	 *   scan() -> Promise of { uids, folder, folders, rules },
+	 *   headers(uids, fields) -> Promise of { messages },
+	 *   selection (selected UIDs), mboxName, rulesUrl }
+	 */
+	open: mountRun,
 };

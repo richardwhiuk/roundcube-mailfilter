@@ -1,8 +1,11 @@
-// Mail view: the "Create rule" toolbar button. It opens a dialog (built
-// from js/message/ into message.min.js) for adding a rule to the user's
-// .mailfilter based on the selected message.
+// Mail view: the "Create rule" toolbar button, which opens a dialog for
+// adding a rule to the user's .mailfilter based on the selected message,
+// and "Run rules" in the message list's toolbar, which checks a folder's
+// messages against the rules. The dialogs are built from js/message/ into
+// message.min.js.
 rcmail.addEventListener('init', function () {
 	var CMD = 'plugin.mailfilter.createrule';
+	var RUN = 'plugin.mailfilter.runrules';
 	if (rcmail.env.task !== 'mail' || !window.MailfilterMessage) {
 		return;
 	}
@@ -18,8 +21,14 @@ rcmail.addEventListener('init', function () {
 		return uid ? { uid: uid, mbox: rcmail.get_message_mailbox(uid) } : null;
 	}
 
+	// "Run rules" needs a folder listed: not a search across folders.
+	function canRun() {
+		return !!(rcmail.message_list && rcmail.env.mailbox && !rcmail.env.multifolder_listing);
+	}
+
 	function update() {
 		rcmail.enable_command(CMD, !!current());
+		rcmail.enable_command(RUN, canRun());
 	}
 
 	// After moving messages: show the list without them. If the message
@@ -42,10 +51,11 @@ rcmail.addEventListener('init', function () {
 	// Requests to the server, answered by commands the plugin sends back
 	// (plugin.mailfilter_*). One of each kind is in flight at a time.
 	var pending = {};
-	function request(kind, action, params, post) {
+	// quiet: without Roundcube's busy message (for many requests in a row).
+	function request(kind, action, params, post, quiet) {
 		return new Promise(function (resolve, reject) {
 			pending[kind] = { resolve: resolve, reject: reject };
-			var lock = rcmail.set_busy(true, post ? 'saving' : 'loading');
+			var lock = quiet ? false : rcmail.set_busy(true, post ? 'saving' : 'loading');
 			var xhr = post ? rcmail.http_post(action, params, lock) : rcmail.http_get(action, params, lock);
 			// No answer (a server error, or a response without the command).
 			var noAnswer = function () {
@@ -152,40 +162,26 @@ rcmail.addEventListener('init', function () {
 	rcmail.addEventListener('plugin.mailfilter_candidates_error', answer('candidates', false));
 	rcmail.addEventListener('plugin.mailfilter_moved', answer('move', true));
 	rcmail.addEventListener('plugin.mailfilter_move_error', answer('move', false));
+	rcmail.addEventListener('plugin.mailfilter_scan', answer('scan', true));
+	rcmail.addEventListener('plugin.mailfilter_scan_error', answer('scan', false));
+	rcmail.addEventListener('plugin.mailfilter_scanheaders', answer('scanheaders', true));
+	rcmail.addEventListener('plugin.mailfilter_scanheaders_error', answer('scanheaders', false));
 
-	var open = null; // the dialog, while it is open
+	var open = null; // the dialog, while one is open
 
-	rcmail.register_command(CMD, function () {
-		var msg = current();
-		if (!msg || open) {
-			return;
-		}
-		var load = function () {
-			return request('message', 'plugin.mailfilter.message', { _uid: msg.uid, _mbox: msg.mbox });
-		};
-
+	// Opens a Roundcube dialog for one of the views in message.min.js:
+	// { popup, body, fit() }. onClose runs when it closes.
+	function openDialog(title, className, buttons, onClose) {
 		var body = document.createElement('div');
-		body.className = 'mf-message-dialog';
-		var view = null;
-		var popup = rcmail.show_popup_dialog(body, rcmail.gettext('mailfilter.createrule'), [
-			{
-				text: rcmail.gettext('mailfilter.addrule'),
-				'class': 'mainaction save btn btn-primary mf-dialog-add',
-				disabled: true,
-				click: function () { view.submit(); }
-			},
-			{
-				text: rcmail.gettext('cancel'),
-				'class': 'cancel btn btn-secondary mf-dialog-cancel',
-				click: function () { popup.dialog('close'); }
-			}
-		], {
+		body.className = className;
+		var observer = null;
+		var popup = rcmail.show_popup_dialog(body, title, buttons, {
 			width: 620,
 			close: function () {
 				if (observer) {
 					observer.disconnect();
 				}
-				view.destroy();
+				onClose();
 				open = null;
 				pending = {};
 				popup.remove();
@@ -194,13 +190,13 @@ rcmail.addEventListener('init', function () {
 		open = popup;
 
 		// Roundcube sizes the dialog to its content once, when it opens
-		// (showing "Loading…"). Fit it to the form instead, whenever the
-		// form's size changes, up to the window's height. The form's own
-		// height doesn't depend on the dialog's, so this can't loop.
+		// (showing "Loading…"). Fit it to the content instead, whenever the
+		// content's size changes, up to the window's height. The content's
+		// own height doesn't depend on the dialog's, so this can't loop.
 		var fitting = false;
 		function fit() {
 			fitting = false;
-			if (!open || window.innerWidth < 480) {
+			if (open !== popup || window.innerWidth < 480) {
 				return; // small screens: Elastic shows dialogs full screen
 			}
 			var widget = popup.dialog('widget');
@@ -215,12 +211,41 @@ rcmail.addEventListener('init', function () {
 				window.requestAnimationFrame(fit);
 			}
 		}
-		var observer = window.ResizeObserver ? new window.ResizeObserver(queueFit) : null;
+		observer = window.ResizeObserver ? new window.ResizeObserver(queueFit) : null;
 		if (observer) {
 			observer.observe(body);
 		}
+		return { popup: popup, body: body, fit: queueFit };
+	}
 
-		view = window.MailfilterMessage.open(body, {
+	rcmail.register_command(CMD, function () {
+		var msg = current();
+		if (!msg || open) {
+			return;
+		}
+		var load = function () {
+			return request('message', 'plugin.mailfilter.message', { _uid: msg.uid, _mbox: msg.mbox });
+		};
+
+		var view = null;
+		var dialog = openDialog(rcmail.gettext('mailfilter.createrule'), 'mf-message-dialog', [
+			{
+				text: rcmail.gettext('mailfilter.addrule'),
+				'class': 'mainaction save btn btn-primary mf-dialog-add',
+				disabled: true,
+				click: function () { view.submit(); }
+			},
+			{
+				text: rcmail.gettext('cancel'),
+				'class': 'cancel btn btn-secondary mf-dialog-cancel',
+				click: function () { dialog.popup.dialog('close'); }
+			}
+		], function () {
+			view.destroy();
+		});
+		var popup = dialog.popup;
+
+		view = window.MailfilterMessage.open(dialog.body, {
 			rulesUrl: rcmail.env.mailfilter_rules_url,
 			setCanSubmit: function (can) {
 				popup.parent().find('.mf-dialog-add').prop('disabled', !can);
@@ -262,7 +287,41 @@ rcmail.addEventListener('init', function () {
 				}
 			}
 		});
-		load().then(view.load, function (e) { view.fail(e.message); }).then(queueFit);
+		load().then(view.load, function (e) { view.fail(e.message); }).then(dialog.fit);
+	}, false);
+
+	// "Run rules": the selected messages (if several) or the whole folder.
+	rcmail.register_command(RUN, function () {
+		if (!canRun() || open || !window.MailfilterRun) {
+			return;
+		}
+		var mbox = rcmail.env.mailbox;
+		var selection = (rcmail.message_list.get_selection() || []).filter(function (uid) {
+			return /^\d+$/.test(String(uid));
+		});
+		var view = null;
+		var dialog = openDialog(rcmail.gettext('mailfilter.runrules'), 'mf-run-dialog', [
+			{
+				text: rcmail.gettext('close'),
+				'class': 'cancel btn btn-secondary mf-dialog-cancel',
+				click: function () { dialog.popup.dialog('close'); }
+			}
+		], function () {
+			view.stop();
+			view.destroy();
+		});
+		view = window.MailfilterRun.open(dialog.body, {
+			selection: selection,
+			mboxName: mbox,
+			rulesUrl: rcmail.env.mailfilter_rules_url,
+			scan: function () {
+				return request('scan', 'plugin.mailfilter.scan', { _mbox: mbox });
+			},
+			headers: function (uids, fields) {
+				return request('scanheaders', 'plugin.mailfilter.scanheaders',
+					{ _mbox: mbox, _uids: uids.join(','), _fields: JSON.stringify(fields) }, true, true);
+			}
+		});
 	}, false);
 
 	update();
