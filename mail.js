@@ -97,6 +97,9 @@ rcmail.addEventListener('init', function () {
 		], {
 			width: 620,
 			close: function () {
+				if (observer) {
+					observer.disconnect();
+				}
 				view.destroy();
 				open = null;
 				pending = {};
@@ -104,6 +107,33 @@ rcmail.addEventListener('init', function () {
 			}
 		});
 		open = popup;
+
+		// Roundcube sizes the dialog to its content once, when it opens
+		// (showing "Loading…"). Fit it to the form instead, whenever the
+		// form's size changes, up to the window's height. The form's own
+		// height doesn't depend on the dialog's, so this can't loop.
+		var fitting = false;
+		function fit() {
+			fitting = false;
+			if (!open || window.innerWidth < 480) {
+				return; // small screens: Elastic shows dialogs full screen
+			}
+			var widget = popup.dialog('widget');
+			var chrome = widget.outerHeight() - popup.height();
+			var height = Math.min(window.innerHeight - 40, Math.ceil(body.offsetHeight + chrome + 2));
+			popup.dialog('option', 'height', height);
+			popup.dialog('option', 'position', { my: 'center', at: 'center', of: window });
+		}
+		function queueFit() {
+			if (!fitting) {
+				fitting = true;
+				window.requestAnimationFrame(fit);
+			}
+		}
+		var observer = window.ResizeObserver ? new window.ResizeObserver(queueFit) : null;
+		if (observer) {
+			observer.observe(body);
+		}
 
 		view = window.MailfilterMessage.open(body, {
 			rulesUrl: rcmail.env.mailfilter_rules_url,
@@ -132,7 +162,7 @@ rcmail.addEventListener('init', function () {
 				popup.dialog('close');
 			}
 		});
-		load().then(view.load, function (e) { view.fail(e.message); });
+		load().then(view.load, function (e) { view.fail(e.message); }).then(queueFit);
 	}, false);
 
 	update();

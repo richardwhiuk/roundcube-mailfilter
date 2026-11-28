@@ -480,7 +480,13 @@ function mail(env = {}) {
 			add.disabled = buttons[0].disabled;
 			dialog = {
 				body, title, buttons, options, add, closed: false,
-				dialog: (cmd) => { if (cmd === 'close') { dialog.closed = true; options.close(); } },
+				set: {},
+				dialog: (cmd, key, value) => {
+					if (cmd === 'close') { dialog.closed = true; options.close(); }
+					if (cmd === 'option') dialog.set[key] = value;
+					if (cmd === 'widget') return { outerHeight: () => 300 }; // title bar and buttons: 300 - 200
+				},
+				height: () => 200,
 				parent: () => ({ find: (sel) => ({ prop: (k, v) => { if (sel === '.mf-dialog-add') add[k] = v; } }) }),
 				remove: () => body.remove(),
 			};
@@ -536,6 +542,31 @@ test('mail.js: open, load, add a rule, close', async () => {
 	await m.settle();
 	assert.equal(m.dialog().closed, true);
 	assert.equal(m.dialog().body.isConnected, false);
+});
+
+test('mail.js: the dialog fits its content once loaded, up to the window height', async () => {
+	const m = mail();
+	m.select('42');
+	m.cmd().fn();
+	Object.defineProperty(m.dialog().body, 'offsetHeight', { configurable: true, get: () => 450 });
+	m.window.innerWidth = 1024;
+	m.window.innerHeight = 800;
+	m.fire('plugin.mailfilter_message', data({ folder: 'Junk' }));
+	await m.settle();
+	await m.settle();
+	assert.equal(m.dialog().set.height, 450 + 100 + 2);
+	assert.equal(m.dialog().set.position.my, 'center');
+
+	const n = mail();
+	n.select('42');
+	n.cmd().fn();
+	Object.defineProperty(n.dialog().body, 'offsetHeight', { configurable: true, get: () => 450 });
+	n.window.innerWidth = 1024;
+	n.window.innerHeight = 500;
+	n.fire('plugin.mailfilter_message', data({ folder: 'Junk' }));
+	await n.settle();
+	await n.settle();
+	assert.equal(n.dialog().set.height, 460, 'the window height less 40');
 });
 
 test('mail.js: a missing folder is created through the server first', async () => {
