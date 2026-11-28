@@ -9,10 +9,19 @@ anyone else. Instead, the plugin runs a small helper (`mailfilter-rules`)
 through `sudo` as the mail user. The helper can only read or replace that
 user's own `~/.mailfilter`.
 
-Changes are checked before they are saved. The editor highlights the rules
-and marks syntax errors as you type. The server checks again on save, then
-has maildrop itself check the new file before it replaces the old one. A file
-maildrop would reject is never saved.
+The rules page has two tabs:
+
+- **Visual**: the rules as cards, grouped into collapsible sections by the
+  file's comments. Rules can be edited in forms, added, deleted and
+  reordered (drag and drop, or Move up/down). Rules that point at a folder
+  that doesn't exist, or that can never run, are flagged. Files using
+  maildrop features beyond simple rules open in the Code tab instead.
+- **Code**: the file itself, with highlighting, and syntax errors marked as
+  you type.
+
+Changes are checked before they are saved. The server checks again on save,
+then has maildrop itself check the new file before it replaces the old one. A
+file maildrop would reject is never saved.
 
 ## Requirements
 

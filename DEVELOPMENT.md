@@ -8,7 +8,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | Path | What it is |
 | --- | --- |
 | `mailfilter.php` | The plugin. |
-| `client.js` | Page script: sets up the editor and the Save command. |
+| `client.js` | Page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); the "unsaved changes" warning on leaving; creating folders. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
 | `lib/MaildropSyntax.php` | PHP port of the checker (used when saving). |
 | `js/editor.js` | The Visual/Code tabs, and the CodeMirror code editor (highlighting, live errors). |
@@ -24,6 +24,8 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `tests/cases.mjs` | Test cases. |
 | `tests/corpus.json` | Test cases plus maildrop's verdict on each. **Generated**; see below. |
 | `tests/oracle/` | Builds maildrop's real parser as a reference ("oracle"). |
+| `tests/fixtures/sample.mailfilter` | A small filter file with the structure of a real one (sections, nesting, every kind of rule), used by the visual editor's tests. |
+| `tests/*.test.mjs` | The tests; see below. |
 
 ## The syntax checker
 
@@ -54,13 +56,37 @@ unterminated `${`), and regex checks.
 
 ```sh
 npm install
-npm test                       # JS checker + editor smoke tests
+npm run build                  # first: most tests load the built editor.min.js
+npm test                       # all the JS tests
 php tests/run-php-tests.php    # PHP checker (needs PHP 7.3+)
 ```
 
-Both run the cases in `tests/corpus.json`. Each case's expected result is
-whatever **maildrop's own parser** printed for it, not what we think it
-should print.
+**Build before testing.** The editor tests run the built `editor.min.js` in
+jsdom, so after changing anything in `js/` they test the old code until you
+run `npm run build`.
+
+| Test file | Covers |
+| --- | --- |
+| `syntax.test.mjs` | The JS syntax checker against `tests/corpus.json`. |
+| `editor.test.mjs` | The code editor: attaching, keeping the textarea in sync, errors, highlighting. |
+| `visual-model.test.mjs` | Reading and writing the visual model: exact round trips (of the fixture, and of `scratch/example.mailfilter` if present), pattern shapes, what isn't supported, sections, edits, and random edits. |
+| `visual-drafts.test.mjs` | The rule form's logic. |
+| `visual-view.test.mjs` | The tabs and the read-only view. |
+| `visual-edit.test.mjs` | Editing in the visual view; each edit must change only the text it should. |
+| `visual-move.test.mjs` | Drag and drop, Move up/down, Move to section, moving sections. |
+| `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
+| `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
+| `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
+
+**What the tests can't check.** jsdom has no layout and can't perform drag
+gestures. So the tests either supply the measurements a browser would report
+(`fit.test.mjs`) or do what SortableJS does during a drag
+(`visual-move.test.mjs`). Anything about how things look (spacing, alignment,
+the skin's styles), and real dragging, still needs checking in a browser.
+
+The syntax tests run the cases in `tests/corpus.json`, as does the PHP
+runner. Each case's expected result is whatever **maildrop's own parser**
+printed for it, not what we think it should print.
 
 ### Regenerating the expected results
 
@@ -122,6 +148,39 @@ Edits made in the visual editor are written back by `printVisual()`. It
 keeps the original text of every rule you haven't touched. To test it on a
 real file, put the file at `scratch/example.mailfilter` (git ignores
 `scratch/`) and run `npm test`. The round-trip test then checks that file too.
+**Never commit a real filter file**: they're full of personal addresses.
+
+How it behaves, and why:
+
+- **The text is the document.** The Code tab's text is always the real
+  rules. A visual edit changes the model, prints it, and applies the
+  smallest change to that text as one step in the code editor's undo
+  history. Undo in either tab is the same undo. Editing in the Code tab is
+  picked up when you switch back to Visual.
+- **Sections** come from top-level comments. Comment lines directly above
+  each other form one heading; a blank line between comments starts a new
+  section. They're only for display: the file isn't restructured.
+- **New "domain or subdomain" rules** use the precise
+  `@(.*\.)?example\.com`. The looser `@.*example\.com` also matches
+  `notexample.com`. It's shown as "domain ends with", and only offered for
+  rules that already use it.
+- **What to match and what to do are chosen separately** in the rule form
+  ("If" rows, then "Then"). "Sort further with sub-rules" is an action, with
+  an optional "Otherwise" for mail no sub-rule matches.
+- **Alerts.** A rule after an action at the same level is "never reached":
+  `to` and `exit` stop processing. A delivery to a folder that doesn't exist
+  is flagged too. maildrop doesn't create folders: it writes the mail to a
+  plain file of that name, which IMAP clients don't show. Collapsed rules,
+  section headings and the toolbar show counts of the alerts inside them.
+- **Folder names** in `.mailfilter` are Dovecot's on-disk Maildir++ names,
+  which use modified UTF-7 (`Café` is `Caf&AOk-`, `&` is `&-`). The form
+  shows and accepts ordinary text. The list of real folders comes from
+  Roundcube over IMAP (`maildir_folders()` in `mailfilter.php`).
+- **Sizing.** The editor fills the window. Skins lay pages out differently,
+  so `fit()` in `editor.js` makes the editor as tall as the window, finds
+  the enclosing element that then overflows, and takes the overflow off. It
+  only re-fits on window resize and page load, never in response to size
+  changes around it, which would react to its own resizing.
 
 ## Another maildrop version
 
