@@ -655,6 +655,8 @@ export function insertItem(doc, parentId, index, item) {
 	validate(item);
 	items.splice(index, 0, item);
 	if (index === 0 && items[1]) items[1].leading = null;
+	// The first item in an empty file: end the file with a newline.
+	if (parentId == null && items.length === 1 && !doc.trailing) doc.trailing = '\n';
 	return item;
 }
 

@@ -70,7 +70,7 @@ class mailfilter extends rcube_plugin
 	{
 		$rcmail = rcmail::get_instance();
 		$rcmail->output->set_pagetitle($this->gettext('rules'));
-		$rcmail->output->add_label('mailfilter.fixerrors');
+		$rcmail->output->add_label('mailfilter.fixerrors', 'mailfilter.finishediting');
 		$rcmail->output->add_handlers(['ruleform' => [$this, 'rule_form']]);
 		$rcmail->output->send('mailfilter.rules');
 	}

@@ -9,7 +9,7 @@ import {
 	highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars,
 	drawSelection,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, undo, redo } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { linter, lintGutter, lintKeymap, forceLinting } from '@codemirror/lint';
 import { check, highlight } from './maildrop-syntax.js';
@@ -127,7 +127,8 @@ function buildTabs() {
  * simple enough to show visually) and a Code tab.
  *
  * options.serverErrors: [{ line, message }] from a rejected save.
- * Returns { view, hasErrors(), focusFirstError(), showTab(name) }.
+ * Returns { view, hasErrors(), focusFirstError(), showTab(name), currentTab(),
+ *   isEditing() }.
  */
 export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
@@ -185,9 +186,41 @@ export function attach(textarea, options = {}) {
 		view.focus();
 	};
 
-	const visual = mountVisual(panels.visual, { showCode });
 	let visualVersion = -1;
 	let visualResult = null;
+	let visualEditing = false;
+
+	// A visual edit: replace the text with the minimal change, as one undo
+	// step. The visual view already shows the result, so don't re-read it.
+	const applyVisualText = (text) => {
+		const old = view.state.doc.toString();
+		let a = 0;
+		while (a < old.length && a < text.length && old[a] === text[a]) a++;
+		let b = 0;
+		while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
+		if (a === old.length && a === text.length) return;
+		view.dispatch({
+			changes: { from: a, to: old.length - b, insert: text.slice(a, text.length - b) },
+			annotations: isolateHistory.of('full'),
+			userEvent: 'input.visual',
+		});
+		visualVersion = docVersion;
+	};
+
+	// Undo/redo from the visual view use the code editor's history, then
+	// show the result.
+	const historyCommand = (command) => () => {
+		command(view);
+		if (current === 'visual') refreshVisual();
+	};
+
+	const visual = mountVisual(panels.visual, {
+		showCode,
+		onChange: applyVisualText,
+		undo: historyCommand(undo),
+		redo: historyCommand(redo),
+		setEditing: (on) => { visualEditing = on; },
+	});
 	const refreshVisual = () => {
 		if (visualVersion === docVersion) return visualResult;
 		visualResult = readVisual(view.state.doc.toString());
@@ -239,6 +272,9 @@ export function attach(textarea, options = {}) {
 		view,
 		showTab,
 		currentTab: () => current,
+		// Whether a form is open in the visual view (its changes aren't in
+		// the text until it's confirmed).
+		isEditing: () => current === 'visual' && visualEditing,
 		hasErrors: () => errors().length > 0,
 		focusFirstError() {
 			const first = errors()[0];

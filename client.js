@@ -26,6 +26,11 @@ rcmail.addEventListener('init', function () {
 		if (!form) {
 			return;
 		}
+		// A rule being edited in the visual view isn't in the rules yet.
+		if (editor && editor.isEditing()) {
+			rcmail.display_message(rcmail.gettext('mailfilter.finishediting'), 'warning');
+			return;
+		}
 		// The server would reject these rules anyway; say so straight away.
 		if (editor && editor.hasErrors()) {
 			rcmail.display_message(rcmail.gettext('mailfilter.fixerrors'), 'error');

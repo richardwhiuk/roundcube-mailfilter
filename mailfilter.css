@@ -239,23 +239,108 @@ html.dark-mode #mailfilter-problems { color: #ff7b72; }
 .mf-otherwise { color: #6e7781; font-style: italic; }
 .mf-hidden-count { color: #6e7781; font-size: 85%; }
 
-.mf-comment-row { color: #6e7781; font-style: italic; padding: .1em .5em; }
-.mf-comment-row::before { content: "# "; }
+.mf-comment-row {
+	display: flex;
+	align-items: center;
+	gap: .35em;
+	color: #6e7781;
+	font-style: italic;
+	padding: .1em .5em;
+	border-radius: 4px;
+}
+.mf-comment-text { flex: 1; }
+.mf-comment-text::before { content: "# "; }
 
-.mf-show-code {
+/* Clicking a card edits it. */
+.mf-rule-row, .mf-action-row, .mf-comment-row { cursor: pointer; }
+.mf-comment-row:hover { background: #f3f5f7; }
+.mf-action-row { justify-content: flex-start; }
+.mf-action-row .mf-tools { margin-left: auto; }
+
+/* Card tools (edit, add, delete, show in code): shown on hover or focus. */
+.mf-tools { display: inline-flex; gap: 2px; margin-left: auto; visibility: hidden; }
+.mf-rule-row:hover .mf-tools, .mf-action-row:hover .mf-tools, .mf-comment-row:hover .mf-tools,
+.mf-section-heading:hover .mf-tools, .mf-tools:focus-within { visibility: visible; }
+.mf-tool {
 	appearance: none;
 	background: none;
 	border: 1px solid transparent;
 	border-radius: 3px;
-	padding: 0 .35em;
-	font: 85% ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	color: #8a9099;
+	padding: 0 .4em;
+	min-width: 1.8em;
+	font: 90% ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	color: #6e7781;
 	cursor: pointer;
-	visibility: hidden;
+	font-style: normal;
 }
-.mf-rule-row:hover .mf-show-code, .mf-section-heading:hover .mf-show-code,
-.mf-show-code:focus-visible { visibility: visible; }
-.mf-show-code:hover { border-color: #ccc; color: #222; }
+.mf-tool:hover, .mf-tool:focus-visible { border-color: #ccc; color: #222; background: #fff; }
+.mf-tool-delete:hover { color: #cf222e; border-color: #f0b4b9; }
+.mf-no-action { color: #6e7781; font-style: italic; font-size: 92%; }
+
+/* Forms */
+.mf-editor, .mf-picker {
+	margin: 3px 0;
+	padding: .6em .7em;
+	border: 1px solid #37beff;
+	border-radius: 4px;
+	background: #f6fbfe;
+	cursor: auto;
+}
+.mf-test-row, .mf-action-fields, .mf-test-add {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .4em;
+	margin-bottom: .45em;
+}
+.mf-test-lead { width: 2.6em; font-weight: 600; color: #8b2fc9; }
+.mf-editor .form-control { width: auto; display: inline-block; height: auto; padding: .25em .5em; }
+.mf-editor .mf-value-input, .mf-editor .mf-folder-input, .mf-editor .mf-address-input { flex: 1 1 14em; min-width: 10em; }
+.mf-editor .mf-header-input { width: 9em; }
+.mf-not-toggle { display: inline-flex; align-items: center; gap: .2em; margin: 0; font-weight: normal; color: #555; }
+.mf-test-add { margin-left: 3em; }
+.mf-problem { flex-basis: 100%; margin-left: 3em; color: #cf222e; font-size: 90%; }
+.mf-editor .is-invalid { border-color: #cf222e; }
+.mf-form-buttons { display: flex; gap: .5em; margin-top: .3em; }
+.mf-form-buttons .button, .mf-form-buttons .btn, .mf-test-add .button, .mf-test-add .btn { margin: 0; }
+.mf-hint { margin: .2em 0 .5em 3em; color: #555; font-size: 92%; }
+.mf-comment-editor textarea { width: 100%; font-family: inherit; }
+.mf-comment-editor input { width: 100%; }
+
+.mf-picker-title { font-weight: 600; margin-bottom: .3em; }
+.mf-picker ul { list-style: none; margin: 0 0 .5em; padding: 0; columns: 2 18em; }
+.mf-picker-item {
+	appearance: none;
+	display: block;
+	width: 100%;
+	text-align: left;
+	background: #fff;
+	border: 1px solid #e3e5e8;
+	border-radius: 4px;
+	margin: 0 0 4px;
+	padding: .35em .6em;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+	break-inside: avoid;
+}
+.mf-picker-item:hover, .mf-picker-item:focus-visible { border-color: #37beff; }
+
+.mf-add-rule {
+	appearance: none;
+	background: none;
+	border: 1px dashed #c4cbd2;
+	border-radius: 4px;
+	margin: 0 0 .6em 1.4em;
+	padding: .25em .8em;
+	font: inherit;
+	font-size: 92%;
+	color: #6e7781;
+	cursor: pointer;
+}
+.mf-add-rule:hover, .mf-add-rule:focus-visible { color: #222; border-color: #37beff; }
+.mf-undo-redo { display: inline-flex; gap: .3em; }
+.mf-error { margin: .5em .6em 0; padding: .4em .6em; border-radius: 4px; background: #fdecec; color: #a40e26; }
 
 .mf-empty, .mf-unsupported { color: #555; padding: 1em; }
 .mf-unsupported {
@@ -284,4 +369,12 @@ html.dark-mode .mf-pattern { color: #f2a2d4; background: #3a2733; }
 html.dark-mode .mf-action-chip { background: #1d3a4f; color: #a5d6ff; }
 html.dark-mode .mf-action-discard { background: #4a2125; color: #ffa198; }
 html.dark-mode .mf-action-forward { background: #23391c; color: #a6e3a1; }
-html.dark-mode .mf-show-code:hover { border-color: #56646c; color: #c5d1d3; }
+html.dark-mode .mf-tool:hover, html.dark-mode .mf-tool:focus-visible { border-color: #56646c; color: #c5d1d3; background: #263038; }
+html.dark-mode .mf-comment-row:hover { background: #263038; }
+html.dark-mode .mf-editor, html.dark-mode .mf-picker { background: #1d2a33; border-color: #2f7fae; }
+html.dark-mode .mf-picker-item { background: #232c31; border-color: #3c474e; }
+html.dark-mode .mf-not-toggle, html.dark-mode .mf-hint { color: #a8b4b8; }
+html.dark-mode .mf-test-lead { color: #d2a8ff; }
+html.dark-mode .mf-problem { color: #ff7b72; }
+html.dark-mode .mf-add-rule { border-color: #56646c; color: #a8b4b8; }
+html.dark-mode .mf-error { background: #4a2125; color: #ffa198; }

@@ -24,7 +24,12 @@ function load(text, options) {
 }
 
 // Visible text, without the decorative chevrons and "</>" buttons.
-const words = (el) => el.textContent.replace(/▸|<\/>/g, '').replace(/\s+/g, ' ').trim();
+// Leaves out the card tool buttons and "+ Add rule" buttons.
+const words = (el) => {
+	const copy = el.cloneNode(true);
+	for (const e of copy.querySelectorAll('.mf-tools, .mf-add-rule, .mf-chevron')) e.parentNode.removeChild(e);
+	return copy.textContent.replace(/\s+/g, ' ').trim();
+};
 
 // Preact re-renders asynchronously.
 const settle = (window, ms = 0) => new Promise((r) => window.setTimeout(r, ms));
