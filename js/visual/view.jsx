@@ -15,11 +15,9 @@ import {
 } from './model.js';
 import { testParts, joinWord, actionParts, searchText, commentText } from './labels.js';
 import {
-	FIELDS, fieldOf, matchOptions, changeField, blankTest, TEMPLATES, draftFromTemplate,
+	FIELDS, fieldOf, matchOptions, changeField, blankTest, blankDraft, subrulesAction, draftActionProblem,
 	draftFromRule, draftAction, actionFromDraft, draftProblems, conditionFromDraft, folderToInput,
-	folderInputProblem,
 } from './drafts.js';
-import { actionProblem } from './model.js';
 
 // Keys that survive re-reading the text (item ids don't): the heading text,
 // numbered if several sections share it.
@@ -176,21 +174,27 @@ function TestRow({ test, problem, showProblem, onChange, onRemove, canRemove, fi
 	);
 }
 
-function ActionFields({ action, problem, showProblem, onChange }) {
+// What to do with matching mail. allowSubrules offers "Sort further with
+// sub-rules" (new rules); allowNone offers "Carry on with the rules below"
+// (the "otherwise" of a rule with sub-rules).
+function ActionFields({ action, problem, showProblem, onChange, lead = 'Then', label = 'Action', allowSubrules, allowNone }) {
 	const id = useId();
 	const bad = showProblem && problem;
 	return (
 		<div class="mf-action-fields">
-			<span class="mf-test-lead">Then</span>
-			<select class="form-control custom-select mf-action-select" aria-label="Action" value={action.type}
+			<span class="mf-test-lead">{lead}</span>
+			<select class="form-control custom-select mf-action-select" aria-label={label} value={action.type}
 				onChange={(e) => {
 					const type = e.currentTarget.value;
-					const next = type === 'folder' ? { type, folderInput: '' } : type === 'forward' ? { type, address: '' } : { type };
-					onChange(() => next);
+					onChange((prev) => (type === 'subrules' ? subrulesAction(prev)
+						: type === 'folder' ? { type, folderInput: '' }
+							: type === 'forward' ? { type, address: '' } : { type }));
 				}}>
+				{allowNone && <option value="none">Carry on with the rules below</option>}
 				<option value="folder">Move to folder</option>
 				<option value="forward">Forward to</option>
 				<option value="discard">Discard</option>
+				{allowSubrules && <option value="subrules">Sort further with sub-rules</option>}
 			</select>
 			{action.type === 'folder' && (
 				<input class={'form-control mf-folder-input' + (bad ? ' is-invalid' : '')} aria-label="Folder"
@@ -261,10 +265,18 @@ function RuleEditor({ initial, isNew, onDone, onCancel }) {
 				)}
 			</div>
 			{d.action && (
-				<ActionFields action={d.action} problem={problems.action} showProblem={submitted}
+				<ActionFields action={d.action} problem={d.action.type === 'subrules' ? null : problems.action}
+					showProblem={submitted} allowSubrules={isNew}
 					onChange={(fn) => setD((p) => ({ ...p, action: fn(p.action) }))} />
 			)}
-			{d.subrules && <p class="mf-hint">After adding this rule, add its sub-rules. Mail none of them match goes to the folder above.</p>}
+			{d.action?.type === 'subrules' && (
+				<>
+					<ActionFields action={d.action.otherwise} problem={problems.action} showProblem={submitted}
+						lead="Otherwise" label="Otherwise" allowNone
+						onChange={(fn) => setD((p) => ({ ...p, action: { ...p.action, otherwise: fn(p.action.otherwise) } }))} />
+					<p class="mf-hint">After adding this rule, you'll add its sub-rules. “Otherwise” is for mail none of them match.</p>
+				</>
+			)}
 			<Buttons onDone={done} onCancel={onCancel} doneLabel={isNew ? 'Add rule' : 'Done'} />
 		</div>
 	);
@@ -274,7 +286,7 @@ function ActionEditor({ initial, onDone, onCancel }) {
 	const [a, setA] = useState(initial);
 	const [submitted, setSubmitted] = useState(false);
 	const ref = useAutofocus();
-	const problem = a.type === 'folder' ? folderInputProblem(a.folderInput) : actionProblem(actionFromDraft(a));
+	const problem = draftActionProblem(a);
 	const done = () => {
 		setSubmitted(true);
 		if (!problem) onDone(a);
@@ -314,22 +326,6 @@ function CommentEditor({ lines, multiline, onDone, onCancel, label, isNew }) {
 				)}
 			{bad && <Problem id={id} text={problem} />}
 			<Buttons onDone={done} onCancel={onCancel} doneLabel={isNew ? 'Add' : 'Done'} />
-		</div>
-	);
-}
-
-function TemplatePicker({ onPick, onCancel, nested }) {
-	const ref = useAutofocus();
-	return (
-		<div class="mf-picker" role="group" aria-label={nested ? 'Add a sub-rule' : 'Add a rule'} ref={ref}
-			onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel(); } }}>
-			<div class="mf-picker-title">{nested ? 'Add a sub-rule:' : 'Add a rule:'}</div>
-			<ul>
-				{TEMPLATES.filter((t) => !(nested && t.subrules)).map((t) => (
-					<li><button type="button" class="mf-picker-item" onClick={() => onPick(t)}>{t.label}</button></li>
-				))}
-			</ul>
-			<button type="button" class="btn btn-secondary button mf-cancel" onClick={onCancel}>Cancel</button>
 		</div>
 	);
 }
@@ -667,7 +663,7 @@ function VisualView({ result, api }) {
 	const [openSections, setOpenSections] = useState(() => new Set());
 	const [collapsedRules, setCollapsedRules] = useState(() => new Set());
 	// What is being edited: null, or { kind: 'rule'|'action'|'comment', id },
-	// { kind: 'heading', key }, { kind: 'pick', where }, { kind: 'new', where, draft },
+	// { kind: 'heading', key }, { kind: 'new', where, draft },
 	// { kind: 'newSection' }. where = { parentId, index, sectionKey? }.
 	const [editing, setEditing] = useState(null);
 	const [version, setVersion] = useState(0);
@@ -699,7 +695,7 @@ function VisualView({ result, api }) {
 
 	// Tell the page whether a form is open (Save waits for it).
 	// A layout effect, so it is up to date as soon as the form shows.
-	useLayoutEffect(() => api.setEditing(!!editing && editing.kind !== 'pick'), [editing]);
+	useLayoutEffect(() => api.setEditing(!!editing), [editing]);
 
 	const doc = result.ok ? result.doc : null;
 	const positions = useMemo(() => (doc ? printVisualWithPositions(doc).positions : new Map()), [doc, version]);
@@ -748,7 +744,7 @@ function VisualView({ result, api }) {
 		group: 'mf-sections',
 		handle: '.mf-section-handle',
 		draggable: '.mf-section-movable',
-		disabled: !!filter || (!!editing && editing.kind !== 'pick'),
+		disabled: !!filter || (!!editing),
 		onDrop: (el, list, before) => ctx.dropSection(el.dataset.key, before?.dataset.key ?? null),
 	});
 
@@ -814,9 +810,9 @@ function VisualView({ result, api }) {
 		editing,
 		unreachable,
 		moveMenu,
-		dragDisabled: !!filter || (!!editing && editing.kind !== 'pick'),
+		dragDisabled: !!filter || (!!editing),
 		sectionList: allSections.map((s, n) => ({ key: keys[n], title: titleOf(n) })),
-		openMoveMenu: (id) => { if (!editing || editing.kind === 'pick') setMoveMenu(id); },
+		openMoveMenu: (id) => { if (!editing) setMoveMenu(id); },
 		closeMoveMenu: () => setMoveMenu(null),
 		moveToSection: (id, key) => moveTo(id, null, null, key, `Moved to ${titleOf(keys.indexOf(key))}.`),
 		dropItem(id, list, beforeId) {
@@ -877,7 +873,7 @@ function VisualView({ result, api }) {
 		},
 		cancel: () => setEditing(null),
 		edit: (what) => {
-			if (editing && editing.kind !== 'pick') return; // finish the open form first
+			if (editing) return; // finish the open form first
 			setEditing(what);
 		},
 		toggleRule(id) {
@@ -917,11 +913,11 @@ function VisualView({ result, api }) {
 			}
 		}),
 		addRule: (section, sectionKey) => {
-			if (editing && editing.kind !== 'pick') return;
-			setEditing({ kind: 'pick', where: { parentId: null, index: sectionEnd(section), sectionKey } });
+			if (editing) return;
+			setEditing({ kind: 'new', where: { parentId: null, index: sectionEnd(section), sectionKey }, draft: blankDraft() });
 		},
 		addSubRule: (rule) => {
-			if (editing && editing.kind !== 'pick') return;
+			if (editing) return;
 			// Sub-rules go after any existing sub-rules, before the actions
 			// that catch everything else ("otherwise").
 			let index = rule.children.length;
@@ -929,44 +925,42 @@ function VisualView({ result, api }) {
 			const next = new Set(collapsedRules);
 			next.delete(rule.id);
 			setCollapsedRules(next);
-			setEditing({ kind: 'pick', where: { parentId: rule.id, index } });
+			setEditing({ kind: 'new', where: { parentId: rule.id, index }, draft: blankDraft() });
 		},
-		insertionIn: (parentId) => !!editing && (editing.kind === 'pick' || editing.kind === 'new') && editing.where.parentId === parentId,
-		insertionAt: (sectionKey) => !!editing && (editing.kind === 'pick' || editing.kind === 'new') && editing.where.sectionKey === sectionKey,
+		insertionIn: (parentId) => !!editing && editing.kind === 'new' && editing.where.parentId === parentId,
+		insertionAt: (sectionKey) => !!editing && editing.kind === 'new' && editing.where.sectionKey === sectionKey,
 		// Renders a list of items, with the add-rule picker or form at its
 		// place in the list if one is open there.
 		list(items, parentId, renderItem, sectionKey) {
 			const out = items.map((item, n) => renderItem(item, n));
-			if (!editing || (editing.kind !== 'pick' && editing.kind !== 'new')) return out;
+			if (!editing || editing.kind !== 'new') return out;
 			const w = editing.where;
 			if (w.parentId !== parentId || (parentId == null && w.sectionKey !== sectionKey)) return out;
 			// Position within this list: for the top level, items are a
 			// slice of doc.items.
 			const pos = parentId == null ? items.filter((i) => doc.items.indexOf(i) < w.index).length : w.index;
-			const inserter = editing.kind === 'pick'
-				? (
-					<li key="mf-inserter">
-						<TemplatePicker nested={parentId != null} onCancel={() => setEditing(null)}
-							onPick={(tpl) => setEditing({ kind: 'new', where: w, draft: draftFromTemplate(tpl) })} />
-					</li>
-				)
-				: (
-					<li key="mf-inserter">
-						<RuleEditor isNew initial={editing.draft} onCancel={() => setEditing(null)}
-							onDone={(draft) => {
-								let added = null;
-								commit((d) => {
-									added = insertItem(d, w.parentId, w.index, makeItem({
-										kind: 'rule',
-										condition: conditionFromDraft(draft),
-										children: draft.action ? [{ kind: 'action', action: actionFromDraft(draft.action) }] : [],
-									}));
-								}, null);
-								// "Sorted further by sub-rules": go straight on to the first one.
-								if (added && draft.subrules) setEditing({ kind: 'pick', where: { parentId: added.id, index: 0 } });
-							}} />
-					</li>
-				);
+			const inserter = (
+				<li key={'mf-inserter-' + (editing.seq ?? 0)}>
+					<RuleEditor isNew initial={editing.draft} onCancel={() => setEditing(null)}
+						onDone={(draft) => {
+							// "Sort further with sub-rules": the rule's only action is its
+							// "otherwise" (if any), and the first sub-rule is added next.
+							const sub = draft.action?.type === 'subrules';
+							const action = sub ? draft.action.otherwise : draft.action;
+							let added = null;
+							commit((d) => {
+								added = insertItem(d, w.parentId, w.index, makeItem({
+									kind: 'rule',
+									condition: conditionFromDraft(draft),
+									children: action && action.type !== 'none' ? [{ kind: 'action', action: actionFromDraft(action) }] : [],
+								}));
+							}, null);
+							if (added && sub) {
+								setEditing({ kind: 'new', seq: (editing.seq ?? 0) + 1, where: { parentId: added.id, index: 0 }, draft: blankDraft() });
+							}
+						}} />
+				</li>
+			);
 			out.splice(pos, 0, inserter);
 			return out;
 		},
@@ -1008,7 +1002,7 @@ function VisualView({ result, api }) {
 				<button type="button" class="btn btn-secondary button mf-expand-all" onClick={allOpen}>Expand all</button>
 				<button type="button" class="btn btn-secondary button mf-collapse-all" onClick={allClosed}>Collapse all</button>
 				<button type="button" class="btn btn-secondary button mf-new-section"
-					onClick={() => { if (!editing || editing.kind === 'pick') setEditing({ kind: 'newSection' }); }}>+ New section</button>
+					onClick={() => { if (!editing) setEditing({ kind: 'newSection' }); }}>+ New section</button>
 				<span class="mf-undo-redo">
 					<button type="button" class="btn btn-secondary button mf-undo" title="Undo (Ctrl+Z)" onClick={api.undo}>Undo</button>
 					<button type="button" class="btn btn-secondary button mf-redo" title="Redo (Ctrl+Shift+Z)" onClick={api.redo}>Redo</button>
@@ -1046,7 +1040,7 @@ function VisualView({ result, api }) {
 					<div class="mf-empty">
 						<p>There are no rules yet.</p>
 						<button type="button" class="btn btn-secondary button mf-add-first"
-							onClick={() => setEditing({ kind: 'pick', where: { parentId: null, index: 0, sectionKey: '(top)' } })}>
+							onClick={() => setEditing({ kind: 'new', where: { parentId: null, index: 0, sectionKey: '(top)' }, draft: blankDraft() })}>
 							+ Add a rule
 						</button>
 					</div>

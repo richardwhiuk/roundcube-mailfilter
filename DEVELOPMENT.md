@@ -14,7 +14,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `js/editor.js` | The Visual/Code tabs, and the CodeMirror code editor (highlighting, live errors). |
 | `js/visual/model.js` | The visual editor's model: reads the supported subset of maildrop into sections, rules and actions, and writes it back, keeping untouched rules' text exactly. |
 | `js/visual/labels.js` | Readable descriptions of rules ("From domain is example.com"). |
-| `js/visual/drafts.js` | The rule form's logic: fields and matches on offer, templates for new rules, folder input ("Shopping/Offers"). |
+| `js/visual/drafts.js` | The rule form's logic: fields and matches on offer, actions (including "Sort further with sub-rules"), folder input ("Shopping/Offers"). |
 | `js/visual/view.jsx` | The visual view, its forms, and moving things (Preact; SortableJS for drag and drop). |
 | `editor.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
 | `mailfilter.css` | Editor colours (light, and Elastic's dark mode). |

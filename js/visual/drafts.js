@@ -142,14 +142,23 @@ export function actionFromDraft(d) {
 	return { type: 'discard' };
 }
 
-/** Problems in a draft: { tests: (string|null)[], action: string|null, any: boolean }. */
+/** Why a draft action is invalid, or null ('none' is always fine). */
+export function draftActionProblem(a) {
+	if (a.type === 'none') return null;
+	if (a.type === 'folder') return folderInputProblem(a.folderInput);
+	return actionProblem(actionFromDraft(a));
+}
+
+/**
+ * Problems in a draft: { tests: (string|null)[], action: string|null, any }.
+ * For a new rule sorted further by sub-rules (action type 'subrules'), the
+ * action problem is that of its "otherwise" action.
+ */
 export function draftProblems(draft) {
 	const tests = draft.tests.map((t) => testProblem(trimTest(t)));
 	let action = null;
 	if (draft.action) {
-		action = draft.action.type === 'folder'
-			? folderInputProblem(draft.action.folderInput)
-			: actionProblem(actionFromDraft(draft.action));
+		action = draftActionProblem(draft.action.type === 'subrules' ? draft.action.otherwise : draft.action);
 	}
 	return { tests, action, any: tests.some(Boolean) || !!action };
 }
@@ -171,23 +180,22 @@ export function conditionFromDraft(draft) {
 }
 
 // ---------------------------------------------------------------------------
-// Templates for new rules (the common patterns in real filter files).
+// New rules
 
-const folderAction = () => ({ type: 'folder', folderInput: '' });
+/**
+ * A blank draft for a new rule: "From domain is …", "Move to folder …".
+ * What to match and what to do are chosen separately in the form.
+ */
+export function blankDraft() {
+	return { tests: [blankTest('From', 'domain')], op: 'and', action: { type: 'folder', folderInput: '' } };
+}
 
-export const TEMPLATES = [
-	{ id: 'domain', label: 'Mail from a domain → folder', tests: [blankTest('From', 'domain')], action: folderAction },
-	{ id: 'domainOrSub', label: 'Mail from a domain or its subdomains → folder', tests: [blankTest('From', 'domainOrSub')], action: folderAction },
-	{ id: 'address', label: 'Mail from an address → folder', tests: [blankTest('From', 'address')], action: folderAction },
-	{ id: 'sentTo', label: 'Mail sent to an address → folder', tests: [blankTest('@sentTo')], action: folderAction },
-	{ id: 'subject', label: 'Subject contains … → folder', tests: [blankTest('Subject', 'contains')], action: folderAction },
-	{ id: 'list', label: 'Mailing list (List-Id) → folder', tests: [blankTest('List-Id', 'contains')], action: folderAction },
-	{ id: 'discard', label: 'Discard mail from a domain', tests: [blankTest('From', 'domain')], action: () => ({ type: 'discard' }) },
-	{ id: 'forward', label: 'Forward mail from an address', tests: [blankTest('From', 'address')], action: () => ({ type: 'forward', address: '' }) },
-	{ id: 'subrules', label: 'Mail from a domain, sorted further by sub-rules', tests: [blankTest('From', 'domain')], action: folderAction, subrules: true },
-];
-
-/** A fresh draft from a template. */
-export function draftFromTemplate(tpl) {
-	return { tests: tpl.tests.map((t) => ({ ...t })), op: 'and', action: tpl.action(), subrules: !!tpl.subrules };
+/**
+ * The draft action for "Sort further with sub-rules": the new rule gets no
+ * action of its own except an optional "otherwise", for mail none of its
+ * sub-rules match ('none': carry on with the rules below).
+ */
+export function subrulesAction(previous) {
+	const otherwise = previous && previous.type !== 'subrules' ? previous : { type: 'none' };
+	return { type: 'subrules', otherwise };
 }

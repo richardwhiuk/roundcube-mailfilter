@@ -154,14 +154,17 @@ test('two conditions joined by "any"', async () => {
 	assert.ok(t.code().includes('if (/^From:.*@.*\\.news\\.example\\.com/ || /^From:.*@news\\.example\\.net/)\n'), t.code().slice(0, 900));
 });
 
-test('adding a rule to a section from a template', async () => {
+test('adding a rule to a section', async () => {
 	const t = load(fixture);
 	await t.openSection('News');
 	t.addRuleIn('News').click();
 	await t.settle();
-	const pick = t.$$('.mf-picker-item').find((b) => b.textContent.includes('domain or its subdomains'));
-	pick.click();
-	await t.settle();
+	// Straight to the form, matching and action chosen separately.
+	assert.equal(t.$('.mf-picker'), null, 'no template list');
+	assert.equal(t.$('.mf-field-select').value, 'From');
+	assert.equal(t.$('.mf-match-select').value, 'domain');
+	assert.equal(t.$('.mf-action-select').value, 'folder');
+	t.choose(t.$('.mf-match-select'), 'domainOrSub');
 	t.type(t.$('.mf-value-input'), 'telegraph.co.uk');
 	t.type(t.$('.mf-folder-input'), 'News/Telegraph');
 	await t.settle();
@@ -178,8 +181,6 @@ test('a new rule must be complete before it is added', async () => {
 	await t.openSection('News');
 	t.addRuleIn('News').click();
 	await t.settle();
-	t.$$('.mf-picker-item')[0].click();
-	await t.settle();
 	t.$('.mf-done').click();
 	await t.settle();
 	assert.equal(t.$$('.mf-problem').length, 2, 'domain and folder both required');
@@ -194,7 +195,7 @@ test('adding a sub-rule to a rule turns its action into "otherwise"', async () =
 	const row = t.card('news.example.com');
 	t.$$('.mf-tool', row).find((b) => b.getAttribute('aria-label') === 'Add a sub-rule').click();
 	await t.settle();
-	t.$$('.mf-picker-item').find((b) => b.textContent.startsWith('Subject')).click();
+	t.choose(t.$('.mf-field-select'), 'Subject');
 	await t.settle();
 	t.type(t.$('.mf-value-input'), 'Breaking');
 	t.type(t.$('.mf-folder-input'), 'News/Breaking');
@@ -207,21 +208,63 @@ test('adding a sub-rule to a rule turns its action into "otherwise"', async () =
 	assert.ok(t.$$('.mf-action-row').some((r) => r.textContent.includes('otherwise')));
 });
 
-test('the sub-rules template goes on to add the first sub-rule', async () => {
+test('"Sort further with sub-rules" goes on to add the first sub-rule', async () => {
 	const t = load(fixture);
 	await t.openSection('Work');
 	t.addRuleIn('Work').click();
 	await t.settle();
-	t.$$('.mf-picker-item').find((b) => b.textContent.includes('sub-rules')).click();
-	await t.settle();
 	t.type(t.$('.mf-value-input'), 'corp.example.com');
 	t.type(t.$('.mf-folder-input'), 'Work/Corp');
 	await t.settle();
+	// What was typed as the folder becomes the "otherwise".
+	t.choose(t.$('.mf-action-select'), 'subrules');
+	await t.settle();
+	const selects = t.$$('.mf-action-select');
+	assert.equal(selects.length, 2, 'Then and Otherwise');
+	assert.equal(selects[1].value, 'folder');
+	assert.equal(t.$('.mf-folder-input').value, 'Work/Corp');
 	t.$('.mf-done').click();
 	await t.settle();
 	assert.ok(t.code().includes('if (/^From:.*@corp\\.example\\.com/)\n{\n  to "Maildir/.Work.Corp"\n}\n'));
-	assert.ok(t.$('.mf-picker'), 'picker for the first sub-rule is open');
-	assert.match(t.$('.mf-picker-title').textContent, /sub-rule/);
+	// A form for the first sub-rule is open inside the new rule.
+	const form = t.$('.mf-editor');
+	assert.ok(form, 'sub-rule form open');
+	assert.ok(form.closest('li.mf-rule').textContent.includes('corp.example.com'), 'inside the new rule');
+	t.choose(t.$('.mf-field-select', form), 'Subject');
+	await t.settle();
+	t.type(t.$('.mf-value-input', form), 'Invoice');
+	t.type(t.$('.mf-folder-input', form), 'Work/Corp/Invoices');
+	await t.settle();
+	t.$('.mf-done', form).click();
+	await t.settle();
+	assert.ok(t.code().includes('if (/^From:.*@corp\\.example\\.com/)\n{\n  if (/^Subject:.*Invoice/)\n  {\n    to "Maildir/.Work.Corp.Invoices"\n  }\n\n  to "Maildir/.Work.Corp"\n}\n'), t.code());
+});
+
+test('sub-rules with "carry on" add a rule with no action of its own', async () => {
+	const t = load(fixture);
+	await t.openSection('Work');
+	t.addRuleIn('Work').click();
+	await t.settle();
+	t.type(t.$('.mf-value-input'), 'corp.example.com');
+	t.choose(t.$('.mf-action-select'), 'subrules');
+	await t.settle();
+	t.choose(t.$$('.mf-action-select')[1], 'none');
+	await t.settle();
+	t.$('.mf-done').click();
+	await t.settle();
+	assert.ok(t.code().endsWith('if (/^From:.*@corp\\.example\\.com/)\n{\n}\n'), t.code().slice(-80));
+	t.$('.mf-cancel').click(); // skip adding the first sub-rule
+	await t.settle();
+	assert.ok(t.card('corp.example.com').textContent.includes('Does nothing'));
+});
+
+test('editing an existing rule does not offer sub-rules as its action', async () => {
+	const t = load(fixture);
+	await t.openSection('News');
+	t.card('news.example.com').click();
+	await t.settle();
+	const values = t.$$('.mf-action-select option').map((o) => o.value);
+	assert.deepEqual(values, ['folder', 'forward', 'discard']);
 });
 
 test('deleting a rule, then undo and redo', async () => {
@@ -313,8 +356,6 @@ test('only one form at a time', async () => {
 test('an empty file offers to add the first rule', async () => {
 	const t = load('');
 	t.$('.mf-add-first').click();
-	await t.settle();
-	t.$$('.mf-picker-item')[0].click();
 	await t.settle();
 	t.type(t.$('.mf-value-input'), 'example.com');
 	t.type(t.$('.mf-folder-input'), 'Inbox');

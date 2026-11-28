@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	folderToInput, folderFromInput, folderInputProblem, matchOptions, changeField, fieldOf,
-	draftFromRule, draftProblems, conditionFromDraft, actionFromDraft, TEMPLATES, draftFromTemplate,
+	draftFromRule, draftProblems, conditionFromDraft, actionFromDraft, blankDraft, subrulesAction,
 } from '../js/visual/drafts.js';
 import { readVisual, patternFor } from '../js/visual/model.js';
 
@@ -70,11 +70,22 @@ test('typed values are trimmed, except text and patterns', () => {
 	assert.equal(conditionFromDraft({ ...d, op: 'or', tests: [d.tests[0]] }).op, 'and', 'one test: op is and');
 });
 
-test('every template starts blank and asks for its values', () => {
-	for (const tpl of TEMPLATES) {
-		const d = draftFromTemplate(tpl);
-		const p = draftProblems(d);
-		assert.ok(p.tests[0], `${tpl.id} wants a value`);
-		if (d.action && d.action.type !== 'discard') assert.ok(p.action, `${tpl.id} wants an action value`);
-	}
+test('a new rule starts blank and asks for its values', () => {
+	const d = blankDraft();
+	assert.equal(d.tests[0].header, 'From');
+	assert.equal(d.tests[0].match, 'domain');
+	assert.equal(d.action.type, 'folder');
+	const p = draftProblems(d);
+	assert.ok(p.tests[0], 'wants a domain');
+	assert.ok(p.action, 'wants a folder');
+});
+
+test('"sort further with sub-rules" checks only its "otherwise"', () => {
+	const d = { ...blankDraft(), tests: [{ type: 'header', header: 'From', match: 'domain', value: 'a.com', negate: false }] };
+	// Switching keeps what was already chosen as the "otherwise".
+	const typed = { type: 'folder', folderInput: 'Shop' };
+	assert.deepEqual(subrulesAction(typed), { type: 'subrules', otherwise: typed });
+	assert.equal(draftProblems({ ...d, action: subrulesAction({ type: 'none' }) }).any, false, 'carry on: nothing to fill in');
+	assert.equal(draftProblems({ ...d, action: subrulesAction(typed) }).any, false);
+	assert.match(draftProblems({ ...d, action: subrulesAction({ type: 'folder', folderInput: '' }) }).action, /Enter a folder/);
 });
