@@ -31,6 +31,17 @@ test('attaches, hides the textarea and keeps it in sync', () => {
 	assert.equal(textarea.value, '# hello\nif (/a/)\n{\n  exit\n}\n');
 });
 
+test('keeps its class (and so its styling) when focused', async () => {
+	const { window, textarea } = load('exit\n');
+	const ed = window.MailfilterEditor.attach(textarea);
+	ed.view.focus();
+	ed.view.contentDOM.dispatchEvent(new window.FocusEvent('focus'));
+	await new Promise((r) => window.setTimeout(r, 50));
+	// Force an update in which CodeMirror re-applies its attributes.
+	ed.view.dispatch({ changes: { from: 0, insert: ' ' } });
+	assert.ok(ed.view.dom.classList.contains('mailfilter-editor'), `class is "${ed.view.dom.className}"`);
+});
+
 test('reports errors as the text changes', () => {
 	const { window, textarea } = load('exit\n');
 	const ed = window.MailfilterEditor.attach(textarea);

@@ -119,6 +119,10 @@ export function attach(textarea, options = {}) {
 				linter((v) => diagnostics(v, serverField), { delay: 250 }),
 				lintGutter(),
 				keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...lintKeymap]),
+				// CodeMirror rewrites the outer element's class attribute
+				// (e.g. on focus), so the class must be declared here, not
+				// added with classList.
+				EditorView.editorAttributes.of({ class: 'mailfilter-editor' }),
 				EditorView.contentAttributes.of({
 					'aria-label': textarea.getAttribute('aria-label') || 'Mail filter rules',
 					spellcheck: 'false',
@@ -132,7 +136,6 @@ export function attach(textarea, options = {}) {
 		}),
 	});
 
-	view.dom.classList.add('mailfilter-editor');
 	textarea.parentNode.insertBefore(view.dom, textarea.nextSibling);
 	textarea.style.display = 'none';
 	forceLinting(view);
