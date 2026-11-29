@@ -660,7 +660,20 @@ a.btn.optimize:before {
 .mf-history-modes { display: inline-flex; gap: 1em; }
 .mf-history-modes label { display: inline-flex; align-items: center; gap: .3em; margin: 0; font-weight: normal; cursor: pointer; }
 .mf-history-modes input { margin: 0; }
-.mf-history-bar .mf-history-restore { margin: 0 0 0 auto; }
+.mf-history-actions { display: inline-flex; gap: .4em; margin-left: auto; }
+.mf-history-actions .btn, .mf-history-actions .button { margin: 0; }
+.mf-history-change { display: block; color: #57606a; font-size: 85%; margin-top: .1em; }
+
+.mf-changes { margin: 0 0 .9em; }
+.mf-change-group { margin-bottom: .5em; padding-left: .6em; border-left: 3px solid #d0d7de; }
+.mf-change-group.mf-change-added { border-left-color: #1a7f37; }
+.mf-change-group.mf-change-removed { border-left-color: #cf222e; }
+.mf-change-group.mf-change-changed { border-left-color: #bf8700; }
+.mf-change-group.mf-change-moved { border-left-color: #0969da; }
+.mf-change-label { font-weight: 600; margin-bottom: .1em; }
+.mf-change-group ul { margin: 0; padding: 0; list-style: none; }
+.mf-change-group li { margin: .1em 0; }
+.mf-change-where, .mf-change-arrow, .mf-change-more { color: #6e7781; }
 .mf-history-body { flex: 1; overflow: auto; padding: .6em .8em; }
 .mf-history-note { color: #555; margin: .4em 0; }
 
@@ -706,3 +719,9 @@ html.dark-mode .mf-diff-add { background: #1b3a26; }
 html.dark-mode .mf-diff-del { background: #45201f; }
 html.dark-mode .mf-diff-added, html.dark-mode .mf-diff-add .mf-diff-sign { color: #56d364; }
 html.dark-mode .mf-diff-removed, html.dark-mode .mf-diff-del .mf-diff-sign { color: #f85149; }
+html.dark-mode .mf-history-change, html.dark-mode .mf-change-where, html.dark-mode .mf-change-arrow, html.dark-mode .mf-change-more { color: #8b989e; }
+html.dark-mode .mf-change-group { border-left-color: #3c474e; }
+html.dark-mode .mf-change-group.mf-change-added { border-left-color: #56d364; }
+html.dark-mode .mf-change-group.mf-change-removed { border-left-color: #f85149; }
+html.dark-mode .mf-change-group.mf-change-changed { border-left-color: #d29922; }
+html.dark-mode .mf-change-group.mf-change-moved { border-left-color: #58a6ff; }

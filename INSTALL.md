@@ -20,10 +20,12 @@ The rules page has three tabs:
   Code tab instead.
 - **Code**: the file itself, with highlighting, and syntax errors marked as
   you type.
-- **History**, on the right: the saved versions (see step 3). For each one,
-  it shows what that save changed, or how it differs from the rules being
-  edited. **Restore this version** puts it in the editor; like any other
-  edit, it isn't saved until you press Save, and Undo takes it back.
+- **History**, on the right: the saved versions (see step 3), each with a
+  summary of what that save changed ("2 rules added, 1 changed"). For the
+  one selected, it lists the changes rule by rule, then line by line, or
+  compares it with the rules being edited. **Download** saves a version as a
+  file. **Restore this version** puts it in the editor; like any other edit,
+  it isn't saved until you press Save, and Undo takes it back.
 
 **Optimize** removes rules that can never run and combines neighbouring
 rules that do the same thing, without changing where any mail goes. Like

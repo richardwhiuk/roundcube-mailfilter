@@ -27,8 +27,9 @@ them from the browser without logging in to the server.
   reject is never saved.
 - **History.** Earlier versions are kept (everything from today, then one a
   day for a week, one a month for a year, and one a year). The History tab
-  shows what each save changed, or how a version differs from your rules
-  now, and can restore one, ready to save.
+  shows what each save changed, rule by rule ("2 rules added, 1 changed")
+  and line by line, or how a version differs from your rules now. Any
+  version can be downloaded, or restored, ready to save.
 - **Folder checks.** Rules that deliver to a folder that doesn't exist are
   flagged, with a button to create the folder. Without this, maildrop would
   create a plain file in its place, and the mail wouldn't show up in IMAP.

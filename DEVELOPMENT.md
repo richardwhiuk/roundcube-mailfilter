@@ -16,7 +16,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
 | `lib/MaildropSyntax.php` | PHP port of the checker (used when saving). |
 | `js/editor.js` | The Visual/Code/History tabs, and the CodeMirror code editor (highlighting, live errors). |
-| `js/history/` | The History tab (`view.jsx`, Preact) and its line diff (`diff.js`). |
+| `js/history/` | The History tab (`view.jsx`, Preact), its line diff (`diff.js`), and its rule-by-rule summary (`summary.js`). |
 | `js/visual/model.js` | The visual editor's model: reads the supported subset of maildrop into sections, rules and actions, and writes it back, keeping untouched rules' text exactly. |
 | `js/visual/labels.js` | Readable descriptions of rules ("From domain is example.com"). |
 | `js/visual/drafts.js` | The rule form's logic: fields and matches on offer, actions (including "Sort further with sub-rules"), folder input ("Shopping/Offers"). |
@@ -89,7 +89,8 @@ run `npm run build`.
 | `shadowed.test.mjs` | The "duplicate" and "never runs" warnings, in the visual and code views. |
 | `history.test.mjs` | The helper's history: the pruning rule (with fixed dates), and `write`, `list` and `show` run against a temporary home directory. |
 | `diff.test.mjs` | The History tab's line diff, including random texts checked against a plain LCS, and hunks with their section headings. |
-| `history-view.test.mjs` | The History tab: the list, both comparisons, Restore and Undo, errors, reloading, keys, long diffs. Runs `client.js` against a stand-in `rcmail` with a fake server. |
+| `summary.test.mjs` | The rule-by-rule summary: added, removed, changed, combined, moved, sections, sub-rules, and the real rules against their tidied version if present. |
+| `history-view.test.mjs` | The History tab: the list and its summaries, both comparisons, the change list, Restore and Undo, Download, errors, reloading, keys, long diffs. Runs `client.js` against a stand-in `rcmail` with a fake server. |
 | `tidy.test.mjs` | Tidying: which rules can never run, which can be combined, the result text, the check, and the command-line tool. |
 | `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, moving (ticks, batches, Stop, failures, missing folders), and `mail.js`'s command. |
 | `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, moving messages afterwards, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
@@ -364,6 +365,21 @@ the pruning table).
   it's one undo step, then shows the tab used last (the code tab if the
   visual view can't read the version). `client.js` supplies the requests
   (`options.history`) and the message after a restore (`options.onRestore`).
+- **The summary** (`js/history/summary.js`) reads both versions with the
+  visual model and pairs up rules, in this order:
+  1. The same rule (where it is nested, its condition and its actions): kept, or moved if its section changed.
+  2. The same condition with other actions: changed.
+  3. A new rule whose tests are exactly those of several removed rules with the same action: combined (Optimize).
+  4. The same action in the same section, testing the same headers, sharing a test or replacing a single one: changed.
+
+  What's left over is added or removed. Sections are matched by heading,
+  and a section whose rules all moved to a new heading counts as renamed.
+  Rules the visual editor can't read get line counts instead. The tab loads
+  every version in the background, one at a time, to show each one's
+  summary in the list. On the real rules, comparing a whole Optimize takes
+  about 50ms.
+- **Download** makes a `Blob` of the version's text and clicks a link with
+  `download="mailfilter-<timestamp>.txt"`.
 - **The diff** (`js/history/diff.js`) is Myers' algorithm in linear space,
   so diffing a whole rewrite (such as Optimize's) of a 256 KB file is quick.
   Hunks are labelled with the nearest `# heading` above, as git labels them

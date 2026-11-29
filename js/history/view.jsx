@@ -11,12 +11,75 @@
 import { render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import { diffLines, hunks, diffStats } from './diff.js';
+import { compareVersions, summaryText } from './summary.js';
 
 /** Diffs longer than this many lines are shown in part until asked. */
 export const SHOW_LINES = 1500;
 
+/** Each kind of change lists this many rules before "and N more". */
+export const SHOW_RULES = 10;
+
 const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// A version's file name for Download: mailfilter-20261129T120930Z.txt.
+export function downloadName(version) {
+	const stamp = version.current
+		? new Date(version.time * 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
+		: version.name.replace(/^\.mailfilter\./, '');
+	return `mailfilter-${stamp}.txt`;
+}
+
+function download(text, name) {
+	const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = name;
+	a.style.display = 'none';
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** One line for the list: what a save changed, by rule if possible. */
+function changeLine(before, after) {
+	const c = compareVersions(before, after);
+	if (c) return summaryText(c) || (before === after ? 'No changes' : 'Comments or layout only');
+	const s = diffStats(diffLines(before, after));
+	return `+${s.added} −${s.removed} lines`;
+}
+
+// The changes, rule by rule, in words.
+function Changes({ before, after }) {
+	const c = useMemo(() => compareVersions(before, after), [before, after]);
+	if (!c) return null;
+	const where = (section) => (section ? <span class="mf-change-where"> in {section}</span> : null);
+	const groups = [
+		['Added', 'mf-change-added', c.added.map((e) => <>{e.words}{where(e.section)}</>)],
+		['Removed', 'mf-change-removed', c.removed.map((e) => <>{e.words}{where(e.section)}</>)],
+		['Changed', 'mf-change-changed', c.changed.map(({ before: b, after: a }) => <>{b.words} <span class="mf-change-arrow">became</span> {a.words}{where(a.section)}</>)],
+		['Combined', 'mf-change-changed', c.combined.map(({ from, into }) => <>{from.length} rules <span class="mf-change-arrow">became</span> {into.words}{where(into.section)}</>)],
+		['Moved', 'mf-change-moved', c.moved.map((m) => <>{m.entry.words}<span class="mf-change-where"> from {m.from ?? 'the start'} to {m.to ?? 'the start'}</span></>)],
+		['Sections added', 'mf-change-added', c.sectionsAdded.map((t) => <>{t}</>)],
+		['Sections removed', 'mf-change-removed', c.sectionsRemoved.map((t) => <>{t}</>)],
+		['Sections renamed', 'mf-change-changed', c.sectionsRenamed.map((r) => <>{r.from} <span class="mf-change-arrow">became</span> {r.to}</>)],
+	].filter((g) => g[2].length);
+	if (!groups.length) return null;
+	return (
+		<div class="mf-changes">
+			{groups.map(([label, cls, items]) => (
+				<div class={`mf-change-group ${cls}`} key={label}>
+					<div class="mf-change-label">{label} ({items.length})</div>
+					<ul>
+						{items.slice(0, SHOW_RULES).map((x, i) => <li key={i}>{x}</li>)}
+						{items.length > SHOW_RULES && <li class="mf-change-more">and {items.length - SHOW_RULES} more</li>}
+					</ul>
+				</div>
+			))}
+		</div>
+	);
+}
 
 function Diff({ before, after, empty }) {
 	const [all, setAll] = useState(false);
@@ -112,18 +175,41 @@ function HistoryView({ api, shown }) {
 	const version = list[index] ?? null;
 	const earlier = index >= 0 ? list[index + 1] ?? null : null;
 
-	// Load the texts the diff needs.
+	// Load the texts the diff needs straight away, then the rest one at a
+	// time, newest first, for the summaries in the list.
 	const needed = version ? (mode === 'save' ? [version, earlier] : [version]).filter(Boolean) : [];
+	const inFlight = useRef(0);
+	const fetchText = (v) => {
+		asked.current.add(v.name);
+		inFlight.current++;
+		const done = (value) => {
+			inFlight.current--;
+			setTexts((t) => ({ ...t, [v.name]: value }));
+		};
+		api.load(v.name).then((text) => done({ text }), (e) => done({ error: e.message }));
+	};
 	useEffect(() => {
 		for (const v of needed) {
-			if (asked.current.has(v.name)) continue;
-			asked.current.add(v.name);
-			api.load(v.name).then(
-				(text) => setTexts((t) => ({ ...t, [v.name]: { text } })),
-				(e) => setTexts((t) => ({ ...t, [v.name]: { error: e.message } })),
-			);
+			if (!asked.current.has(v.name)) fetchText(v);
+		}
+		if (inFlight.current === 0) {
+			const next = list.find((v) => !asked.current.has(v.name));
+			if (next) fetchText(next);
 		}
 	});
+
+	// What each save changed, for the list, worked out once per pair.
+	const summaries = useRef(new Map());
+	const changeOf = (i) => {
+		const v = list[i];
+		const prev = list[i + 1];
+		const after = v && texts[v.name]?.text;
+		const before = prev && texts[prev.name]?.text;
+		if (after === undefined || before === undefined) return null;
+		const key = `${prev.name}|${v.name}|${v.current ? shown : ''}`;
+		if (!summaries.current.has(key)) summaries.current.set(key, changeLine(before, after));
+		return summaries.current.get(key);
+	};
 
 	const select = (i) => {
 		const v = list[Math.max(0, Math.min(list.length - 1, i))];
@@ -165,21 +251,31 @@ function HistoryView({ api, shown }) {
 	} else if (!ready) {
 		body = <p class="mf-history-note">Loading…</p>;
 	} else if (mode === 'save') {
-		body = <Diff before={textOf(earlier).text} after={own} empty="This save didn't change anything." />;
+		body = (
+			<>
+				<Changes before={textOf(earlier).text} after={own} />
+				<Diff before={textOf(earlier).text} after={own} empty="This save didn't change anything." />
+			</>
+		);
 	} else {
 		body = (
-			<Diff
-				before={own}
-				after={now}
-				empty={version.current ? 'There are no unsaved changes.' : 'This version is the same as your rules now.'}
-			/>
+			<>
+				<Changes before={own} after={now} />
+				<Diff
+					before={own}
+					after={now}
+					empty={version.current ? 'There are no unsaved changes.' : 'This version is the same as your rules now.'}
+				/>
+			</>
 		);
 	}
 
 	return (
 		<div class="mf-history">
 			<ul class="mf-history-list" ref={listRef} aria-label="Saved versions" onKeyDown={onListKey}>
-				{list.map((v) => (
+				{list.map((v, i) => {
+					const change = changeOf(i);
+					return (
 					<li key={v.name}>
 						<button
 							type="button"
@@ -192,9 +288,11 @@ function HistoryView({ api, shown }) {
 						>
 							<span class="mf-history-date">{v.current ? 'Current version' : v.date}</span>
 							<span class="mf-history-meta">{v.current ? `${v.date} · ${kb(v.size)}` : kb(v.size)}</span>
+							{change && <span class="mf-history-change">{change}</span>}
 						</button>
 					</li>
-				))}
+					);
+				})}
 			</ul>
 			<div class="mf-history-main">
 				<div class="mf-history-bar">
@@ -211,6 +309,16 @@ function HistoryView({ api, shown }) {
 							Compared with your rules now
 						</label>
 					</span>
+					<span class="mf-history-actions">
+					<button
+						type="button"
+						class="btn btn-secondary button mf-history-download"
+						disabled={own === undefined}
+						title={`Save this version as a file (${downloadName(version)})`}
+						onClick={() => download(own, downloadName(version))}
+					>
+						Download
+					</button>
 					{!version.current && (
 						<button
 							type="button"
@@ -222,6 +330,7 @@ function HistoryView({ api, shown }) {
 							Restore this version
 						</button>
 					)}
+					</span>
 				</div>
 				<div class="mf-history-body">{body}</div>
 			</div>

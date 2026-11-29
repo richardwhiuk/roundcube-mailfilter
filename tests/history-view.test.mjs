@@ -92,8 +92,9 @@ test('the History tab is last, on the right, and loads the versions when opened'
 	await p.open();
 	assert.equal(p.$('#mailfilter-tab-history').getAttribute('aria-selected'), 'true');
 	assert.equal(p.$('#mailfilter-panel-history').hidden, false);
-	assert.deepEqual(p.items(), ['Current versionToday 12:10 · ' + (v3.length / 1024).toFixed(1) + ' KB',
-		'Today 12:09' + (v2.length / 1024).toFixed(1) + ' KB', 'Yesterday 09:00' + (v1.length / 1024).toFixed(1) + ' KB']);
+	// What each save changed, once all the versions have loaded.
+	assert.deepEqual(p.items(), ['Current versionToday 12:10 · ' + (v3.length / 1024).toFixed(1) + ' KB1 rule changed',
+		'Today 12:09' + (v2.length / 1024).toFixed(1) + ' KB1 rule added', 'Yesterday 09:00' + (v1.length / 1024).toFixed(1) + ' KB']);
 	assert.equal(p.$('.mf-history-item.selected').dataset.name, '.mailfilter');
 	assert.equal(p.$('.mf-history-title').textContent, 'Current version, saved 2026-11-29 12:10');
 	assert.equal(p.$('.mf-history-restore'), null, 'nothing to restore for the current version');
@@ -255,4 +256,65 @@ test('a long diff is shown in part until asked', async () => {
 	p.$('.mf-diff-all').click();
 	await p.settle();
 	assert.ok(p.$$('.mf-diff-lines tr').length > 2000);
+});
+
+test('the changes, rule by rule, above the lines', async () => {
+	const p = page();
+	await p.open();
+	const groups = () => p.$$('.mf-change-group').map((g) => g.textContent);
+	assert.deepEqual(groups(), ['Changed (1)“From domain is air.com” → Move to Travel became “From domain is rail.com” → Move to Travel in Travel']);
+	p.$$('.mf-history-item')[1].click();
+	await p.settle();
+	assert.deepEqual(groups(), ['Added (1)“From domain is b.com” → Move to Shop in Shop']);
+	// Compared with the rules now.
+	p.$$('.mf-history-modes input')[1].click();
+	await p.settle();
+	assert.equal(groups().length, 1);
+	assert.match(groups()[0], /^Changed \(1\)/);
+});
+
+test('long lists of changes are cut short', async () => {
+	const many = '# Shop\n\n' + Array.from({ length: 15 }, (_, i) => rule(`s${i}.com`, 'Deals')).join('\n');
+	const p = page({ text: many, texts: { ...TEXTS, '.mailfilter': many } });
+	await p.open();
+	const removed = p.$$('.mf-change-group').find((g) => g.textContent.startsWith('Removed'));
+	assert.ok(removed, 'v2 had rules that are gone now');
+	const group = p.$$('.mf-change-group').find((g) => g.textContent.startsWith('Added (15)'));
+	assert.equal(group.querySelectorAll('li').length, 11);
+	assert.equal(group.querySelector('.mf-change-more').textContent, 'and 5 more');
+});
+
+test('rules the visual editor can\'t read: line counts in the list, no change list', async () => {
+	const odd = 'xfilter "reformail -A x"\n';
+	const p = page({ text: odd, texts: { ...TEXTS, '.mailfilter': odd } });
+	await p.open();
+	assert.match(p.items()[0], /\+1 −\d+ lines$/);
+	assert.equal(p.$('.mf-changes'), null);
+	assert.ok(p.$('.mf-diff'));
+});
+
+test('Download saves the version as a text file', async () => {
+	const p = page();
+	const saved = [];
+	p.window.URL.createObjectURL = (blob) => {
+		saved.push(blob);
+		return 'blob:x';
+	};
+	p.window.URL.revokeObjectURL = () => {};
+	const clicks = [];
+	p.window.HTMLAnchorElement.prototype.click = function () { clicks.push([this.download, this.href]); };
+	await p.open();
+	p.$$('.mf-history-item')[1].click();
+	await p.settle();
+	const button = p.$('.mf-history-download');
+	assert.equal(button.disabled, false);
+	button.click();
+	assert.deepEqual(clicks, [['mailfilter-20261129T120930Z.txt', 'blob:x']]);
+	assert.equal(await saved[0].text(), v2);
+	// The current version too, named by when it was saved.
+	p.$$('.mf-history-item')[0].click();
+	await p.settle();
+	p.$('.mf-history-download').click();
+	assert.equal(clicks[1][0], 'mailfilter-19700101T000003Z.txt');
+	assert.equal(await saved[1].text(), v3);
 });
