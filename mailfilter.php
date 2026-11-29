@@ -20,7 +20,7 @@ class mailfilter extends rcube_plugin
 	public $version = '0.1.0';
 
 	/** Must not exceed MAX_BYTES in bin/mailfilter-rules. */
-	const MAX_BYTES = 65536;
+	const MAX_BYTES = 262144;
 
 	/** Helper exit code meaning maildrop rejected the new rules. */
 	const HELPER_REJECTED = 3;
@@ -1030,7 +1030,7 @@ class mailfilter extends rcube_plugin
 			return ['code' => -1, 'stdout' => '', 'stderr' => 'proc_open failed'];
 		}
 
-		// Inputs and outputs are bounded (64KB) and the helper only reads
+		// Inputs and outputs are bounded (MAX_BYTES) and the helper only reads
 		// stdin in write mode / only writes stdout in read mode, so plain
 		// sequential I/O cannot deadlock.
 		if ($input !== '') {

@@ -19,6 +19,8 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `js/visual/labels.js` | Readable descriptions of rules ("From domain is example.com"). |
 | `js/visual/drafts.js` | The rule form's logic: fields and matches on offer, actions (including "Sort further with sub-rules"), folder input ("Shopping/Offers"). |
 | `js/visual/folders.js` | The user's mail folders (from IMAP, via the page), for suggestions and missing-folder warnings. |
+| `js/visual/tidy.js` | Making a rules file smaller without changing what it does (see below). |
+| `tools/tidy-rules.mjs` | Command-line tool for that. |
 | `js/visual/utf7.js` | Modified UTF-7, used for folder names in `.mailfilter`. |
 | `js/visual/view.jsx` | The visual view, its forms, and moving things (Preact; SortableJS for drag and drop). |
 | `editor.min.js`, `message.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
@@ -81,6 +83,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
+| `tidy.test.mjs` | Tidying: which rules can never run, which can be combined, the result text, the check, and the command-line tool. |
 | `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, moving (ticks, batches, Stop, failures, missing folders), and `mail.js`'s command. |
 | `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, moving messages afterwards, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
 
@@ -315,6 +318,37 @@ rules, shows what the rules would do, and moves the groups you tick.
   message list and unread counts refresh afterwards.
 - It's off in searches across several folders, where the list has no
   single folder.
+
+## Tidying a rules file
+
+```sh
+node tools/tidy-rules.mjs ~/.mailfilter tidied.mailfilter
+```
+
+This makes a rules file smaller without changing what it does:
+
+- **Rules that can never run are removed.** These are rules where an
+  earlier rule at the same level always catches their mail first. "Always"
+  is decided only where it's certain: for tests that need some literal text
+  in a header (the forms the visual editor writes). For example,
+  `domain is shop.example.com` after `domain or subdomain of example.com`.
+  The report says whether the catching rule does the same thing. If it
+  does something different, the removed rule was probably meant to come
+  first.
+- **Neighbouring rules that do the same single thing are combined** into
+  one rule with their conditions joined by "or". A comment ends a run, so
+  sections stay as they are. A rule with a test the editor wouldn't accept
+  as typed is left alone.
+
+Everything else keeps its original text. The new file is written only if
+it passes the syntax check, maildrop's own parser (if
+`tests/oracle/harness` is built), and gives the same delivery as the
+original for messages made from every test in the file
+(`verifyTidy()`). The report gives line numbers in the original rather
+than rule contents.
+
+On a real 820-rule file it removed 8 rules and combined 439 into 172,
+going from 65,456 to 53,690 bytes.
 
 ## Another maildrop version
 

@@ -104,7 +104,7 @@ Don't point the sudoers rule at the copy inside the Roundcube directory. If
 the web server user can modify the helper, it can run anything as any mail
 user.
 
-The helper limits rule files to 64 KB (`MAX_BYTES`). The plugin enforces the
+The helper limits rule files to 256 KB (`MAX_BYTES`). The plugin enforces the
 same limit as `mailfilter::MAX_BYTES`. If you change one, change the other.
 
 Before replacing `~/.mailfilter`, the helper runs maildrop on the new rules
@@ -248,7 +248,7 @@ output to Roundcube's error log (`logs/errors.log` or syslog).
 | `mktemp: ... Read-only file system` on save (rules still load) | The web server's systemd unit has `ProtectHome=read-only` (or `ProtectSystem=strict`). The helper inherits that sandbox. See step 5a. Unix permissions still stop the web server user writing to home directories itself. |
 | `proc_open failed` | `proc_open` is disabled in PHP. |
 | Permission denied running sudo (RHEL/Fedora) | SELinux stops httpd/php-fpm from running sudo. Allow it with a local policy module, or run in permissive mode to confirm. |
-| `rules exceed 65536 bytes` | The file is over the size limit. See step 3. |
+| `rules exceed 262144 bytes` | The file is over the size limit. See step 3. |
 | "Not saved: maildrop rejected the rules" although the editor showed no errors | maildrop disagrees with the plugin's syntax check. That shouldn't happen for maildrop 3.2.1; please report it with the rules that triggered it. For other maildrop versions, see [DEVELOPMENT.md](DEVELOPMENT.md). |
 
 If the rules page shows "Could not read your mail filter rules", the editor
