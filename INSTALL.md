@@ -14,10 +14,15 @@ The rules page has two tabs:
 - **Visual**: the rules as cards, grouped into collapsible sections by the
   file's comments. Rules can be edited in forms, added, deleted and
   reordered (drag and drop, or Move up/down). Rules that point at a folder
-  that doesn't exist, or that can never run, are flagged. Files using
-  maildrop features beyond simple rules open in the Code tab instead.
+  that doesn't exist, or that can never run (including duplicates), are
+  flagged. Files using maildrop features beyond simple rules open in the
+  Code tab instead.
 - **Code**: the file itself, with highlighting, and syntax errors marked as
   you type.
+
+**Optimize** removes rules that can never run and combines neighbouring
+rules that do the same thing, without changing where any mail goes. Like
+any other edit, it isn't saved until you press Save.
 
 In the mail view, a **Create rule** button opens a dialog that adds a rule
 for mail like the selected message. It offers conditions from the message's
@@ -103,6 +108,10 @@ install -o root -g root -m 0755 bin/mailfilter-rules /usr/local/bin/mailfilter-r
 Don't point the sudoers rule at the copy inside the Roundcube directory. If
 the web server user can modify the helper, it can run anything as any mail
 user.
+
+**When you update the plugin**, run the `install` command again if
+`bin/mailfilter-rules` changed. The copy sudo runs is the one in
+`/usr/local/bin`, not the one in the plugin directory.
 
 The helper limits rule files to 256 KB (`MAX_BYTES`). The plugin enforces the
 same limit as `mailfilter::MAX_BYTES`. If you change one, change the other.
