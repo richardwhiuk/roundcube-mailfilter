@@ -201,6 +201,10 @@ test('sections with unsaved changes are marked, and unmarked when undone', async
 	assert.deepEqual(markedSections(p.doc), []);
 	await deleteRule(p, 'News', 'news.example.com');
 	assert.deepEqual(markedSections(p.doc), ['News']);
+	const heading = (title) => [...p.doc.querySelectorAll('.mf-section-heading')]
+		.find((h) => h.querySelector('.mf-section-title').textContent === title);
+	assert.ok(heading('News').classList.contains('mf-tint-unsaved'), 'the heading is tinted too');
+	assert.ok(!heading('Shopping').classList.contains('mf-tint-unsaved'));
 	const mark = p.doc.querySelector('.mf-section-dirty');
 	assert.equal(mark.textContent, '● Unsaved');
 	assert.equal(mark.title, 'This section has unsaved changes.');
@@ -330,5 +334,8 @@ test('rules with a problem are tinted red, even with unsaved changes', async () 
 	const q = editorPage(dup, { folders: ['Shop', 'Travel'] });
 	await q.show(dup);
 	assert.deepEqual(q.flagged(), ['From domain is a.com|problem|']);
+	// Its section's heading is tinted red; the other isn't tinted.
+	const tints = [...q.doc.querySelectorAll('.mf-section-heading')].map((h) => h.className);
+	assert.deepEqual(tints, ['mf-section-heading', 'mf-section-heading mf-tint-problem']);
 });
 

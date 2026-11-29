@@ -790,6 +790,9 @@ function Section({ section, sectionKey, open, onToggle, ctx, filtering }) {
 	const editing = ctx.editing;
 	const editingHeading = editing?.kind === 'heading' && editing.key === sectionKey;
 	const showItems = open || heading.length === 0;
+	const sectionAlerts = items.map((i) => ctx.alerts.get(i.id) ?? NO_ALERTS).reduce(addAlerts, NO_ALERTS);
+	const headingTint = alertTotal(sectionAlerts) > 0 ? ' mf-tint-problem'
+		: ctx.changedSections.has(sectionKey) ? ' mf-tint-unsaved' : '';
 	return (
 		<section class={'mf-section' + (heading.length ? ' mf-section-movable' : '')} data-key={sectionKey}>
 			{heading.length > 0 && (editingHeading
@@ -798,7 +801,7 @@ function Section({ section, sectionKey, open, onToggle, ctx, filtering }) {
 						onCancel={ctx.cancel} onDone={(lines) => ctx.saveHeading(heading, lines, sectionKey)} />
 				)
 				: (
-					<h3 class="mf-section-heading"
+					<h3 class={'mf-section-heading' + headingTint}
 						onKeyDown={(e) => {
 							if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
 								e.preventDefault();
@@ -815,7 +818,7 @@ function Section({ section, sectionKey, open, onToggle, ctx, filtering }) {
 							{ctx.changedSections.has(sectionKey) && (
 								<span class="mf-section-dirty" title="This section has unsaved changes.">● Unsaved</span>
 							)}
-							<AlertBadge alerts={items.map((i) => ctx.alerts.get(i.id) ?? NO_ALERTS).reduce(addAlerts, NO_ALERTS)} />
+							<AlertBadge alerts={sectionAlerts} />
 						</button>
 						<Tools>
 							<Tool label="Edit section heading" icon="✎" onClick={() => ctx.edit({ kind: 'heading', key: sectionKey })} />

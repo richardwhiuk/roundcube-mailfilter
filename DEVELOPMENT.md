@@ -196,11 +196,12 @@ How it behaves, and why:
   plain file of that name, which IMAP clients don't show. Collapsed rules,
   section headings and the toolbar show counts of the alerts inside them.
   A card with a problem of its own (or with its inline action's) is tinted
-  red.
+  red, and so is the heading of a section with any alerts in it.
 - **Unsaved changes.** The view gets the saved text (`api.savedText`) and
   reads it once.
-  - A section is marked if its contents, ignoring layout, differ from the
-    saved section with the same heading.
+  - A section is marked, and its heading tinted amber (unless it is red), if
+    its contents, ignoring layout, differ from the saved section with the
+    same heading.
   - Within each list of items (a section's items, or one rule's sub-rules,
     keyed by section and the conditions of the rules it's inside), the
     items are lined up with the saved list's using the History tab's
