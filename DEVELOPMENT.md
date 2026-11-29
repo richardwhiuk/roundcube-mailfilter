@@ -10,6 +10,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `mailfilter.php` | The plugin. |
 | `mail.js` | Mail-view script: the "Create rule" and "Run rules" buttons, their dialogs, and the dialogs' requests to the server. |
 | `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), choosing and placing the section (`sections.js`), running the rules against the message (`matcher.js`), and finding other messages to move (`move.js`). Also the "Run rules" dialog (`run.jsx`) and its logic (`scan.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
+| `lib/RulesHistory.php` | Reads the helper's list of saved versions, and checks version names. |
 | `lib/MessageHeaders.php` | Splits a message's raw headers into fields, unfolded as maildrop does (used by the dialog). |
 | `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); Optimize (enabled only when it has something to do); the "unsaved changes" warning on leaving; creating folders; picking up a rule from the mail view's Open in rules editor. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
@@ -26,7 +27,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `editor.min.js`, `message.min.js` | **Built** from `js/` by `npm run build`. Committed, so installs don't need Node. |
 | `mailfilter.css` | Editor and dialog styles (light, and Elastic's dark mode). |
 | `skins/*/mail.css` | The "Create rule" and "Run rules" buttons' icons in each skin. |
-| `bin/mailfilter-rules` | The sudo helper, which also runs maildrop's own check before saving. |
+| `bin/mailfilter-rules` | The sudo helper, which also runs maildrop's own check before saving, and keeps and prunes earlier versions. |
 | `tests/cases.mjs` | Test cases. |
 | `tests/corpus.json` | Test cases plus maildrop's verdict on each. **Generated**; see below. |
 | `tests/oracle/` | Builds maildrop's real parser as a reference ("oracle"). |
@@ -64,7 +65,7 @@ unterminated `${`), and regex checks.
 npm install
 npm run build                  # first: most tests load the built editor.min.js
 npm test                       # all the JS tests
-php tests/run-php-tests.php    # PHP checker and header parser (needs PHP 7.3+)
+php tests/run-php-tests.php    # PHP checker, header parser and history list (needs PHP 7.3+)
 ```
 
 **Build before testing.** The editor and dialog tests run the built `editor.min.js` and `message.min.js` in
@@ -85,6 +86,7 @@ run `npm run build`.
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
 | `optimize.test.mjs` | The Optimize button: when it's enabled, what it does, Undo, and an open form. |
 | `shadowed.test.mjs` | The "duplicate" and "never runs" warnings, in the visual and code views. |
+| `history.test.mjs` | The helper's history: the pruning rule (with fixed dates), and `write`, `list` and `show` run against a temporary home directory. |
 | `tidy.test.mjs` | Tidying: which rules can never run, which can be combined, the result text, the check, and the command-line tool. |
 | `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, moving (ticks, batches, Stop, failures, missing folders), and `mail.js`'s command. |
 | `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, moving messages afterwards, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
@@ -324,6 +326,30 @@ rules, shows what the rules would do, and moves the groups you tick.
   message list and unread counts refresh afterwards.
 - It's off in searches across several folders, where the list has no
   single folder.
+
+## The rules history
+
+The helper keeps earlier versions of `~/.mailfilter` (INSTALL.md step 3 has
+the pruning table).
+
+- **Kept on write, by the helper,** so every save is covered: the rules page,
+  the "Create rule" dialog, Optimize then Save. A version is named by its own
+  modification time, so a file edited by hand outside Roundcube gets the time
+  it was really saved.
+- **Pruned on write.** The rule is an awk program (`PRUNE`), working only from
+  the timestamps in the names. `tests/history.test.mjs` cuts it out of the
+  helper (between `# BEGIN prune` and `# END prune`) and runs it with fixed
+  dates. The same file runs the whole helper against a temporary home
+  directory, with the `home=` line replaced, which works on macOS too.
+- **Read with `list` and `show`.** `show` reads the version's name from
+  stdin, so the sudoers rule lists exact commands. The helper and
+  `RulesHistory::is_backup()` both accept only `.mailfilter.` plus a
+  timestamp.
+- **Server side:** `plugin.mailfilter.history` (the list, with dates in the
+  user's timezone) and `plugin.mailfilter.version` (one version's text). They
+  reply with `plugin.mailfilter_history`, `plugin.mailfilter_version` or
+  `plugin.mailfilter_history_error`. If `list` fails, most likely because the
+  helper or the sudoers rule predates it, the error says to update them.
 
 ## Tidying a rules file
 

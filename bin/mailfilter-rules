@@ -6,12 +6,27 @@
 #
 #   sudo -n -u <user> /usr/local/bin/mailfilter-rules read
 #   sudo -n -u <user> /usr/local/bin/mailfilter-rules write < new-rules
+#   sudo -n -u <user> /usr/local/bin/mailfilter-rules list
+#   sudo -n -u <user> /usr/local/bin/mailfilter-rules show < version-name
 #
 # The file location is derived from the real uid, never from arguments or
 # the environment, so the caller can only touch the target user's own file.
 #
+# History: before write replaces the file, it keeps the old version as
+# ~/.mailfilter.YYYYMMDDTHHMMSSZ, named by when it was saved (its
+# modification time, in UTC), and deletes old versions (see PRUNE below).
+# list prints one line per version, the current file first, then the
+# backups, newest first:
+#
+#   .mailfilter 20261129T143005Z 53690
+#   .mailfilter.20261128T091500Z 53712
+#
+# (name, saved, size in bytes). show prints the version named on stdin.
+# Only names of exactly that form are ever listed, shown or deleted.
+#
 # Exit codes: 0 success, 1 error, 2 usage, 3 maildrop rejected the new rules
-# (its messages are on stderr, with the file name shown as ".mailfilter").
+# (its messages are on stderr, with the file name shown as ".mailfilter"),
+# 4 no such version.
 
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -28,8 +43,67 @@ err() {
 }
 
 usage() {
-	echo "usage: mailfilter-rules read|write" >&2
+	echo "usage: mailfilter-rules read|write|list|show" >&2
 	exit 2
+}
+
+# Which backups to delete, given their timestamps (YYYYMMDDTHHMMSSZ) newest
+# first on stdin and today's date (UTC, YYYYMMDD) as t. Keeps everything
+# from today, the newest from each of the previous 7 days, the newest from
+# each month within the last 12 months, and the newest from each year
+# before that; prints the rest. tests/history.test.mjs runs this program
+# on its own, between the BEGIN and END lines.
+# BEGIN prune
+PRUNE='
+function day(s,   y, m, d) {
+	y = substr(s, 1, 4) + 0; m = substr(s, 5, 2) + 0; d = substr(s, 7, 2) + 0
+	if (m <= 2) { y--; m += 12 }
+	return 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + d
+}
+function month(s) {
+	return substr(s, 1, 4) * 12 + substr(s, 5, 2)
+}
+BEGIN { today = day(t) }
+{
+	age = today - day($0)
+	if (age <= 0) next
+	if (age <= 7) b = "d" substr($0, 1, 8)
+	else if (month(t) - month($0) < 12) b = "m" substr($0, 1, 6)
+	else b = "y" substr($0, 1, 4)
+	if (b in seen) print
+	else seen[b] = 1
+}
+'
+# END prune
+
+# Is $1 a backup's timestamp (the part after ".mailfilter.")?
+is_stamp() {
+	case "$1" in
+	[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# The timestamps of the backups (regular files only), newest first.
+stamps() {
+	for f in "$home"/.mailfilter.[0-9]*Z; do
+		stamp=${f##*/.mailfilter.}
+		if is_stamp "$stamp" && [ -f "$f" ] && [ ! -L "$f" ]; then
+			echo "$stamp"
+		fi
+	done | sort -r
+}
+
+# When a file was last modified, as a timestamp.
+saved() {
+	date -u -r "$1" +%Y%m%dT%H%M%SZ
+}
+
+# Keeps a copy of file $1 as the backup for when it was saved.
+keep() {
+	backup="$home/.mailfilter.$(saved "$1")"
+	rm -f -- "$backup"
+	cp -p -- "$1" "$backup"
 }
 
 [ $# -eq 1 ] || usage
@@ -85,9 +159,20 @@ write)
 		rm -f -- "$chk"
 	fi
 
-	if [ -f "$file" ]; then
-		rm -f -- "$file.bak"
-		cp -p -- "$file" "$file.bak"
+	# Earlier versions kept one backup, ~/.mailfilter.bak: move it into
+	# the history.
+	if [ -f "$file.bak" ] && [ ! -L "$file.bak" ]; then
+		backup="$home/.mailfilter.$(saved "$file.bak")"
+		if [ -e "$backup" ]; then
+			rm -f -- "$file.bak"
+		else
+			mv -- "$file.bak" "$backup"
+		fi
+	fi
+
+	# Keep the version being replaced, unless nothing changed.
+	if [ -f "$file" ] && ! cmp -s -- "$file" "$tmp"; then
+		keep "$file"
 	fi
 
 	# maildrop requires the file to be owned by the user and not
@@ -95,6 +180,38 @@ write)
 	chmod 600 "$tmp"
 	mv -f -- "$tmp" "$file"
 	trap - EXIT HUP INT TERM
+
+	# Delete old versions. The new rules are saved by now, so a failure
+	# here doesn't fail the write.
+	stamps | awk -v t="$(date -u +%Y%m%d)" "$PRUNE" | while read -r stamp; do
+		if is_stamp "$stamp"; then
+			rm -f -- "$home/.mailfilter.$stamp"
+		fi
+	done || true
+	;;
+list)
+	if [ -f "$file" ]; then
+		echo ".mailfilter $(saved "$file") $(wc -c < "$file" | tr -d ' ')"
+	fi
+	for stamp in $(stamps); do
+		echo ".mailfilter.$stamp $stamp $(wc -c < "$home/.mailfilter.$stamp" | tr -d ' ')"
+	done
+	;;
+show)
+	name=$(head -c 64 | head -n 1)
+	stamp=${name#.mailfilter.}
+	if [ "$stamp" = "$name" ] || ! is_stamp "$stamp"; then
+		err "not a version: $name"
+	fi
+	version="$home/$name"
+	if [ -L "$version" ]; then
+		err "$version is a symlink; refusing to show it"
+	fi
+	if [ ! -f "$version" ]; then
+		echo "mailfilter-rules: no such version: $name" >&2
+		exit 4
+	fi
+	cat -- "$version"
 	;;
 *)
 	usage

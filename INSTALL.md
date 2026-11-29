@@ -7,7 +7,8 @@ The web server can't write a user's `.mailfilter` file directly, because
 maildrop requires the file to be owned by the user and not writable by
 anyone else. Instead, the plugin runs a small helper (`mailfilter-rules`)
 through `sudo` as the mail user. The helper can only read or replace that
-user's own `~/.mailfilter`.
+user's own `~/.mailfilter`, and read the earlier versions of it that it
+keeps.
 
 The rules page has two tabs:
 
@@ -111,7 +112,10 @@ user.
 
 **When you update the plugin**, run the `install` command again if
 `bin/mailfilter-rules` changed. The copy sudo runs is the one in
-`/usr/local/bin`, not the one in the plugin directory.
+`/usr/local/bin`, not the one in the plugin directory. If the helper gained
+new commands, add them to the sudoers rule too (step 5). The `list` and
+`show` commands, for the history of saved versions, are new in this
+version.
 
 The helper limits rule files to 256 KB (`MAX_BYTES`). The plugin enforces the
 same limit as `mailfilter::MAX_BYTES`. If you change one, change the other.
@@ -122,6 +126,25 @@ before running any of it, so a syntax error is reported but nothing runs and
 no mail is delivered. Given a file name, maildrop doesn't read
 `/etc/maildroprc`. If maildrop rejects the file, the helper exits with code 3,
 the old file is kept, and the user sees maildrop's message.
+
+**Earlier versions.** Before replacing `~/.mailfilter`, the helper keeps the
+old version as `~/.mailfilter.YYYYMMDDTHHMMSSZ`, named by when it was saved
+(its modification time, in UTC). Saving without changing anything keeps
+nothing new. After each save, old versions are deleted, by UTC day:
+
+| Saved | Kept |
+| --- | --- |
+| Today | Every version |
+| In the previous 7 days | The newest from each day |
+| Earlier, within the last 12 months | The newest from each month |
+| Before that | The newest from each year |
+
+That is about 20 files, plus one for each year and today's. The helper's
+`list` command lists them and `show` prints one (it reads the name from
+standard input, so the sudoers rule needs no wildcards). Only files named
+exactly like this are ever listed, shown or deleted. Earlier versions of the
+helper kept a single `~/.mailfilter.bak`; the first save moves it into the
+history.
 
 ## 4. Create the `mailfilter` group
 
@@ -157,9 +180,14 @@ The rule:
 
 ```sudoers
 Cmnd_Alias MAILFILTER = /usr/local/bin/mailfilter-rules read, \
-                        /usr/local/bin/mailfilter-rules write
+                        /usr/local/bin/mailfilter-rules write, \
+                        /usr/local/bin/mailfilter-rules list, \
+                        /usr/local/bin/mailfilter-rules show
 www-data ALL = (%mailfilter) NOPASSWD: MAILFILTER
 ```
+
+Without `list` and `show` the editor still works, but the history of saved
+versions isn't available.
 
 - `(%mailfilter)` only allows switching to members of that group. Don't use
   `(ALL)` or `(ALL, !root)`; the second was bypassable in older sudo
@@ -231,7 +259,9 @@ sudo -u www-data sudo -n -u alice /usr/local/bin/mailfilter-rules read
 ```
 
 This should print Alice's rules, or nothing if she has no `.mailfilter`
-yet, and must not ask for a password. These should both be refused:
+yet, and must not ask for a password. So should `list`, which prints her
+current file and any earlier versions, one per line. These should both be
+refused:
 
 ```sh
 sudo -u www-data sudo -n -u root /usr/local/bin/mailfilter-rules read
@@ -241,7 +271,8 @@ sudo -u www-data sudo -n -u alice /usr/local/bin/mailfilter-rules read /etc/shad
 Then log in to Roundcube as that user, open **Settings → Mail filter rules**,
 make a change and click **Save**. The file should be updated with mode
 `-rw-------`, owned by the user, and the previous version kept as
-`~/.mailfilter.bak`.
+`~/.mailfilter.` followed by when it was saved (for example
+`~/.mailfilter.20261129T143005Z`).
 
 ## Troubleshooting
 

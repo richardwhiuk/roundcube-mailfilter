@@ -9,6 +9,7 @@
 
 require __DIR__ . '/../lib/MaildropSyntax.php';
 require __DIR__ . '/../lib/MessageHeaders.php';
+require __DIR__ . '/../lib/RulesHistory.php';
 
 $corpus = json_decode(file_get_contents(__DIR__ . '/corpus.json'), true);
 $fail = 0;
@@ -90,6 +91,41 @@ if (MessageHeaders::joined($fields, 'to') !== 'a@x.com, b@y.com' || MessageHeade
 }
 echo ($headerFail ? "$headerFail of " : 'all ') . (count($headerCases) + 2) . " header cases " . ($headerFail ? 'failed' : 'passed') . "\n";
 $fail += $headerFail;
+
+// The rules history (lib/RulesHistory.php): reading the helper's "list".
+$historyFail = 0;
+$historyChecks = [
+	'backup names' => RulesHistory::is_backup('.mailfilter.20261129T143005Z')
+		&& !RulesHistory::is_backup('.mailfilter')
+		&& !RulesHistory::is_backup('.mailfilter.bak')
+		&& !RulesHistory::is_backup('../.mailfilter.20261129T143005Z')
+		&& !RulesHistory::is_backup(".mailfilter.20261129T143005Z\n")
+		&& !RulesHistory::is_backup(['.mailfilter.20261129T143005Z']),
+	'timestamps' => RulesHistory::time('20261129T143005Z') === gmmktime(14, 30, 5, 11, 29, 2026)
+		&& RulesHistory::time('20261340T000000Z') === null
+		&& RulesHistory::time('2026-11-29') === null,
+	'list' => RulesHistory::parse(
+		".mailfilter.20261128T091500Z 20261128T091500Z 10\n"
+		. ".mailfilter 20261129T143005Z 11\n"
+		. ".mailfilter.20261129T091500Z 20261129T091500Z 12\n"
+		. ".mailfilter.20261127T091500Z 20261126T091500Z 1\n" // name and time disagree
+		. ".mailfilter.bak 20261129T091500Z 1\n"
+		. "rubbish\n"
+	) === [
+		['name' => '.mailfilter', 'current' => true, 'time' => gmmktime(14, 30, 5, 11, 29, 2026), 'size' => 11],
+		['name' => '.mailfilter.20261129T091500Z', 'current' => false, 'time' => gmmktime(9, 15, 0, 11, 29, 2026), 'size' => 12],
+		['name' => '.mailfilter.20261128T091500Z', 'current' => false, 'time' => gmmktime(9, 15, 0, 11, 28, 2026), 'size' => 10],
+	],
+	'empty list' => RulesHistory::parse('') === [],
+];
+foreach ($historyChecks as $name => $ok) {
+	if (!$ok) {
+		$historyFail++;
+		echo "not ok - history: $name\n";
+	}
+}
+echo ($historyFail ? "$historyFail of " : 'all ') . count($historyChecks) . " history cases " . ($historyFail ? 'failed' : 'passed') . "\n";
+$fail += $historyFail;
 
 foreach (array_slice($argv, 1) as $file) {
 	$r = MaildropSyntax::check(file_get_contents($file));

@@ -24,8 +24,8 @@ them from the browser without logging in to the server.
   mistakes maildrop accepts silently, such as an `if` whose body always runs.
 - **Safe saving.** The server checks the file again on save, and maildrop
   itself checks it before it replaces the old one. A file maildrop would
-  reject is never saved, and the previous version is kept as
-  `~/.mailfilter.bak`.
+  reject is never saved. Earlier versions are kept (everything from today,
+  then one a day for a week, one a month for a year, and one a year).
 - **Folder checks.** Rules that deliver to a folder that doesn't exist are
   flagged, with a button to create the folder. Without this, maildrop would
   create a plain file in its place, and the mail wouldn't show up in IMAP.
@@ -58,8 +58,9 @@ whole language.
 maildrop requires `~/.mailfilter` to be owned by the user and writable by no
 one else, so the web server can't write it. The plugin instead runs a small
 helper, `mailfilter-rules`, through `sudo` as the logged-in user. A sudoers
-rule allows only that helper, with only the arguments `read` and `write`, and
-only for members of a `mailfilter` group.
+rule allows only that helper, with only the arguments `read`, `write`,
+`list` and `show` (the last two list and read earlier versions), and only for
+members of a `mailfilter` group.
 
 Anyone who can change a user's `.mailfilter` can run commands as that user
 when mail arrives. Installing this plugin therefore lets the web server do so

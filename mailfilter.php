@@ -13,6 +13,7 @@
  */
 require_once __DIR__ . '/lib/MaildropSyntax.php';
 require_once __DIR__ . '/lib/MessageHeaders.php';
+require_once __DIR__ . '/lib/RulesHistory.php';
 
 class mailfilter extends rcube_plugin
 {
@@ -24,6 +25,9 @@ class mailfilter extends rcube_plugin
 
 	/** Helper exit code meaning maildrop rejected the new rules. */
 	const HELPER_REJECTED = 3;
+
+	/** Helper exit code meaning the version asked for doesn't exist (any more). */
+	const HELPER_NO_VERSION = 4;
 
 	/** The raw headers sent to the "Create rule" dialog are cut at this size. */
 	const MAX_HEADER_BYTES = 65536;
@@ -52,6 +56,8 @@ class mailfilter extends rcube_plugin
 			$this->register_action('plugin.mailfilter.rules', [$this, 'rules_action']);
 			$this->register_action('plugin.mailfilter.save', [$this, 'save_action']);
 			$this->register_action('plugin.mailfilter.createfolder', [$this, 'createfolder_action']);
+			$this->register_action('plugin.mailfilter.history', [$this, 'history_action']);
+			$this->register_action('plugin.mailfilter.version', [$this, 'version_action']);
 
 			if (strpos((string) $rcmail->action, 'plugin.mailfilter') === 0) {
 				// editor.min.js is optional: without it the plain textarea is used.
@@ -434,6 +440,75 @@ class mailfilter extends rcube_plugin
 			$out['hash'] = hash('sha256', $rules);
 		}
 		return $out;
+	}
+
+	/**
+	 * AJAX, for the History tab: the saved versions of the rules, the
+	 * current file first, then the backups the helper keeps, newest first.
+	 */
+	public function history_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$result = $this->run_helper('list');
+		if ($result === null) {
+			return $this->history_error('invaliduser');
+		}
+		if ($result['code'] !== 0) {
+			// Most likely the helper or the sudoers rule predates "list".
+			$this->log_failure('list', $result);
+			return $this->history_error('historyunavailable');
+		}
+
+		$versions = [];
+		foreach (RulesHistory::parse($result['stdout']) as $v) {
+			$versions[] = $v + [
+				'date' => $rcmail->format_date($v['time']),
+				'full' => $rcmail->format_date($v['time'], $rcmail->config->get('date_long', 'Y-m-d H:i')),
+			];
+		}
+		$rcmail->output->command('plugin.mailfilter_history', ['versions' => $versions]);
+		$rcmail->output->send();
+	}
+
+	/**
+	 * AJAX, for the History tab: one backup's text (_name, as listed by
+	 * history_action).
+	 */
+	public function version_action()
+	{
+		$rcmail = rcmail::get_instance();
+		$name = rcube_utils::get_input_value('_name', rcube_utils::INPUT_GET);
+		if (!RulesHistory::is_backup($name)) {
+			return $this->history_error('versionmissing', $name);
+		}
+
+		$result = $this->run_helper('show', $name . "\n");
+		if ($result === null) {
+			return $this->history_error('invaliduser', $name);
+		}
+		if ($result['code'] === self::HELPER_NO_VERSION) {
+			return $this->history_error('versionmissing', $name);
+		}
+		if ($result['code'] !== 0) {
+			$this->log_failure('show', $result);
+			return $this->history_error('historyunavailable', $name);
+		}
+		if (!mb_check_encoding($result['stdout'], 'UTF-8')) {
+			return $this->history_error('versionnotutf8', $name);
+		}
+
+		$rcmail->output->command('plugin.mailfilter_version', ['name' => $name, 'text' => $result['stdout']]);
+		$rcmail->output->send();
+	}
+
+	private function history_error($label, $name = null)
+	{
+		$rcmail = rcmail::get_instance();
+		$rcmail->output->command('plugin.mailfilter_history_error', [
+			'name'    => is_string($name) ? $name : null,
+			'message' => $this->gettext($label),
+		]);
+		$rcmail->output->send();
 	}
 
 	/**
