@@ -246,3 +246,89 @@ test('no section marks when the saved rules aren\'t known (after a rejected save
 	assert.match(p.doc.querySelector('.mailfilter-dirty').textContent, /Unsaved changes/, 'still marked at the top');
 });
 
+// The editor on its own (no client.js), for code edits.
+function editorPage(text, options = {}) {
+	const dom = new JSDOM('<form><textarea id="t"></textarea></form>', { runScripts: 'outside-only', pretendToBeVisual: true });
+	const { window } = dom;
+	window.Range.prototype.getClientRects = () => [];
+	window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 });
+	window.eval(bundle);
+	const textarea = window.document.getElementById('t');
+	textarea.value = text;
+	const ed = window.MailfilterEditor.attach(textarea, options);
+	const doc = window.document;
+	const show = async (next) => {
+		ed.view.dispatch({ changes: { from: 0, to: ed.view.state.doc.length, insert: next } });
+		ed.showTab('code');
+		ed.showTab('visual');
+		await new Promise((r) => window.setTimeout(r, 0));
+		const expand = doc.querySelector('.mf-expand-all');
+		if (expand) expand.click();
+		await new Promise((r) => window.setTimeout(r, 0));
+	};
+	// Cards (rules, actions, comments) by their text, with their tint and mark.
+	const cards = () => [...doc.querySelectorAll('.mf-card')].map((c) => ({
+		text: c.querySelector('.mf-condition, .mf-action-chip, .mf-comment-text')?.textContent ?? '',
+		tint: c.classList.contains('mf-tint-problem') ? 'problem' : c.classList.contains('mf-tint-unsaved') ? 'unsaved' : '',
+		mark: c.querySelector('.mf-item-dirty')?.textContent ?? '',
+	}));
+	const flagged = () => cards().filter((c) => c.tint || c.mark).map((c) => `${c.text}|${c.tint}|${c.mark}`);
+	return { window, doc, ed, show, cards, flagged };
+}
+
+const r = (domain, folder) => `if (/^From:.*@${domain}\\.com/)\n{\n  to "Maildir/.${folder}"\n}\n`;
+const shop = '# Shop\n\n' + r('a', 'Shop') + '\n' + r('b', 'Shop') + '\n' + r('c', 'Shop') + '\n# Travel\n\n' + r('air', 'Travel');
+
+test('rules with unsaved changes are marked and tinted', async () => {
+	const p = editorPage(shop, { folders: ['Shop', 'Travel', 'Deals'] });
+	await p.show(shop);
+	assert.deepEqual(p.flagged(), []);
+	// Edit one rule's domain.
+	await p.show(shop.replace('@b\\.com', '@bee\\.com'));
+	assert.deepEqual(p.flagged(), ['From domain is bee.com|unsaved|● Unsaved']);
+	// A new action for a rule.
+	await p.show(shop.replace('Maildir/.Travel', 'Maildir/.Deals'));
+	assert.deepEqual(p.flagged(), ['From domain is air.com|unsaved|● Unsaved']);
+	// Back as saved.
+	await p.show(shop);
+	assert.deepEqual(p.flagged(), []);
+});
+
+test('a rule moved, within its section or to another, is marked; a deleted one marks only its section', async () => {
+	const p = editorPage(shop, { folders: ['Shop', 'Travel'] });
+	// c.com's rule moved to the top of Shop.
+	await p.show('# Shop\n\n' + r('c', 'Shop') + '\n' + r('a', 'Shop') + '\n' + r('b', 'Shop') + '\n# Travel\n\n' + r('air', 'Travel'));
+	assert.deepEqual(p.flagged(), ['From domain is c.com|unsaved|● Unsaved']);
+	// b.com's rule moved to Travel.
+	await p.show('# Shop\n\n' + r('a', 'Shop') + '\n' + r('c', 'Shop') + '\n# Travel\n\n' + r('air', 'Travel') + '\n' + r('b', 'Shop'));
+	assert.deepEqual(p.flagged(), ['From domain is b.com|unsaved|● Unsaved']);
+	// b.com's rule deleted.
+	await p.show('# Shop\n\n' + r('a', 'Shop') + '\n' + r('c', 'Shop') + '\n# Travel\n\n' + r('air', 'Travel'));
+	assert.deepEqual(p.flagged(), []);
+	assert.deepEqual(markedSections(p.doc), ['Shop']);
+});
+
+test('sub-rules: the changed one is marked, and a collapsed rule says something inside changed', async () => {
+	const nested = (inner) => '# Me\n\nif (/^To:.*@me\\.com/)\n{\n' + `  if (/^From:.*@${inner}\\.com/)\n  {\n    to "Maildir/.Me"\n  }\n\n  if (/^From:.*@z\\.com/)\n  {\n    to "Maildir/.Me"\n  }\n}\n`;
+	const p = editorPage(nested('a'), { folders: ['Me'] });
+	await p.show(nested('b'));
+	assert.deepEqual(p.flagged(), ['From domain is b.com|unsaved|● Unsaved']);
+	// Collapse the outer rule.
+	p.doc.querySelector('.mf-toggle').click();
+	await new Promise((res) => p.window.setTimeout(res, 0));
+	assert.deepEqual(p.flagged(), ['To domain is me.com||● Unsaved inside']);
+});
+
+test('rules with a problem are tinted red, even with unsaved changes', async () => {
+	const p = editorPage(shop, { folders: ['Shop', 'Travel'] });
+	// A folder that doesn't exist, on an unchanged rule? Not possible here:
+	// change one to a missing folder (unsaved and a problem).
+	await p.show(shop.replace('Maildir/.Travel', 'Maildir/.Nowhere'));
+	assert.deepEqual(p.flagged(), ['From domain is air.com|problem|● Unsaved']);
+	// A duplicate that was already saved: a problem, not unsaved.
+	const dup = shop + '\n' + r('a', 'Shop');
+	const q = editorPage(dup, { folders: ['Shop', 'Travel'] });
+	await q.show(dup);
+	assert.deepEqual(q.flagged(), ['From domain is a.com|problem|']);
+});
+

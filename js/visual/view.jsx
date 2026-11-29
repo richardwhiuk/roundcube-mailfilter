@@ -15,6 +15,7 @@ import {
 } from './model.js';
 import { testParts, joinWord, actionParts, searchText, commentText } from './labels.js';
 import { shadowedRules } from './tidy.js';
+import { diffLines } from '../history/diff.js';
 import {
 	FIELDS, fieldOf, matchOptions, changeField, blankTest, blankDraft, subrulesAction, draftActionProblem,
 	draftFromRule, draftAction, actionFromDraft, draftProblems, conditionFromDraft, folderToInput,
@@ -50,15 +51,90 @@ function itemPrint(item) {
 }
 const sectionPrint = (section) => section.items.map(itemPrint).join('\n');
 
-// The saved file's sections' fingerprints, by section key (null if the
-// saved file isn't known or the visual editor can't read it).
+// One item on its own, for lining up a list of items with the saved one:
+// a rule's condition and its own actions (not its sub-rules, which are
+// lined up in their own list), an action, or a comment. On one line.
+function itemFingerprint(item) {
+	let s;
+	if (item.kind === 'rule') {
+		s = 'R ' + conditionText(item.condition) + ' => '
+			+ item.children.filter((c) => c.kind === 'action').map((c) => actionText(c.action)).join('; ');
+	} else if (item.kind === 'action') {
+		s = 'A ' + actionText(item.action);
+	} else {
+		s = 'C ' + item.text;
+	}
+	return s.replace(/\n/g, ' ');
+}
+
+// Every list of items in a document (a section's items, or a rule's
+// children), by a key that survives re-reading: the section's key, then
+// the conditions of the rules it is inside. Calls fn(key, items).
+function eachList(sectionsOf, keysOf, fn) {
+	sectionsOf.forEach((s, n) => {
+		const walk = (key, items) => {
+			fn(key, items);
+			for (const i of items) {
+				if (i.kind === 'rule') walk(key + '\u0000' + conditionText(i.condition), i.children);
+			}
+		};
+		walk(keysOf[n], s.items);
+	});
+}
+
+// The saved file, to compare with: each section's fingerprint by section
+// key, and each list's item fingerprints by list key. Null if the saved
+// file isn't known or the visual editor can't read it.
 function savedPrints(text) {
 	if (text == null) return null;
 	const r = readVisual(text);
 	if (!r.ok) return null;
 	const all = makeSections(r.doc);
 	const keys = sectionKeys(all);
-	return new Map(all.map((s, n) => [keys[n], sectionPrint(s)]));
+	const lists = new Map();
+	eachList(all, keys, (key, items) => lists.set(key, items.map(itemFingerprint)));
+	return { sections: new Map(all.map((s, n) => [keys[n], sectionPrint(s)])), lists };
+}
+
+// The ids of items that aren't as saved: in each list, the items that
+// don't line up with the saved list's (new, edited, or moved, including
+// within the list). Also the ids of rules with such items inside them.
+function changedItems(saved, allSections, keys) {
+	const changed = new Set();
+	const inside = new Set();
+	if (!saved) return { changed, inside };
+	eachList(allSections, keys, (key, items) => {
+		const was = saved.lists.get(key) ?? [];
+		const now = items.map(itemFingerprint);
+		const d = diffLines(was.length ? was.join('\n') + '\n' : '', now.length ? now.join('\n') + '\n' : '');
+		for (const line of d) {
+			if (line.type === 'add') changed.add(items[line.b - 1].id);
+		}
+	});
+	const mark = (item) => {
+		if (item.kind !== 'rule') return changed.has(item.id);
+		let any = false;
+		for (const c of item.children) any = mark(c) || any;
+		if (any) inside.add(item.id);
+		return any || changed.has(item.id);
+	};
+	allSections.forEach((s) => s.items.forEach(mark));
+	return { changed, inside };
+}
+
+// The "● Unsaved" mark on an item's card.
+function UnsavedMark({ ctx, id, collapsed }) {
+	if (ctx.changed.has(id)) return <span class="mf-item-dirty" title="This has unsaved changes.">● Unsaved</span>;
+	if (collapsed && ctx.changedInside.has(id)) {
+		return <span class="mf-item-dirty" title="Something inside this rule has unsaved changes.">● Unsaved inside</span>;
+	}
+	return null;
+}
+
+// The card's tint: red for a problem with it, else amber for unsaved changes.
+function tint(ctx, id, problem) {
+	if (problem) return ' mf-tint-problem';
+	return ctx.changed.has(id) ? ' mf-tint-unsaved' : '';
 }
 const stop = (fn) => (e) => {
 	e.stopPropagation();
@@ -588,9 +664,10 @@ function Item({ item, ctx, otherwise }) {
 		const edit = () => ctx.edit({ kind: 'comment', id: item.id });
 		return (
 			<li class="mf-draggable" data-id={item.id}>
-				<div class="mf-comment-row mf-card" tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
+				<div class={'mf-comment-row mf-card' + tint(ctx, item.id, false)} tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
 					<Handle />
 					<span class="mf-comment-text">{commentText(item.text)}</span>
+					<UnsavedMark ctx={ctx} id={item.id} />
 					<Tools>
 						<Tool label="Edit comment" icon="✎" onClick={edit} />
 						<MoveTools ctx={ctx} item={item} />
@@ -611,10 +688,12 @@ function Item({ item, ctx, otherwise }) {
 		const edit = () => ctx.edit({ kind: 'action', id: item.id });
 		return (
 			<li class="mf-draggable" data-id={item.id}>
-				<div class="mf-action-row mf-card" tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
+				<div class={'mf-action-row mf-card' + tint(ctx, item.id, alertTotal(ctx.alerts.get(item.id) ?? NO_ALERTS) > 0)}
+					tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
 					<Handle />{' '}
 					<Action action={item.action} otherwise={otherwise} />
 					<Unreachable ctx={ctx} id={item.id} />
+					<UnsavedMark ctx={ctx} id={item.id} />
 					<Tools>
 						<Tool label="Edit action" icon="✎" onClick={edit} />
 						<MoveTools ctx={ctx} item={item} />
@@ -637,6 +716,9 @@ function Rule({ item, ctx }) {
 	const open = !ctx.collapsedRules.has(item.id) || inserting;
 	const isEditing = editing?.kind === 'rule' && editing.id === item.id;
 	const edit = () => ctx.edit({ kind: 'rule', id: item.id });
+	// A problem with the rule itself, or with the action shown on its card.
+	const problem = ctx.unreachable.has(item.id) || ctx.shadowed.has(item.id)
+		|| (inline && alertTotal(ctx.alerts.get(children[0].id) ?? NO_ALERTS) > 0);
 
 	const card = isEditing
 		? (
@@ -644,7 +726,7 @@ function Rule({ item, ctx }) {
 				onDone={(d) => ctx.saveRule(item, d)} />
 		)
 		: (
-			<div class="mf-rule-row mf-card" tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
+			<div class={'mf-rule-row mf-card' + tint(ctx, item.id, problem)} tabIndex={0} onClick={edit} onKeyDown={cardKeys(ctx, item, edit)}>
 				<div class="mf-rule-line">
 					<Handle />
 					{!inline && children.length > 0
@@ -662,6 +744,7 @@ function Rule({ item, ctx }) {
 						<AlertBadge alerts={children.map((c) => ctx.alerts.get(c.id) ?? NO_ALERTS).reduce(addAlerts, NO_ALERTS)} />
 					)}
 					<Unreachable ctx={ctx} id={item.id} />
+					<UnsavedMark ctx={ctx} id={item.id} collapsed={!inline && !open} />
 					<Tools>
 						<Tool label="Edit rule" icon="✎" onClick={edit} />
 						<Tool label="Add a sub-rule" icon="＋" onClick={() => ctx.addSubRule(item)} />
@@ -823,8 +906,9 @@ function VisualView({ result, api }) {
 	// Sections that differ from the saved file: changed, new, or renamed.
 	const saved = useMemo(() => savedPrints(api.savedText), [api.savedText]);
 	const changedSections = useMemo(() => new Set(saved
-		? keys.filter((key, n) => saved.get(key) !== sectionPrint(allSections[n]))
+		? keys.filter((key, n) => saved.sections.get(key) !== sectionPrint(allSections[n]))
 		: []), [saved, allSections, keys]);
+	const { changed, inside: changedInside } = useMemo(() => changedItems(saved, allSections, keys), [saved, allSections, keys]);
 	const index = useMemo(() => new Map(
 		allSections.flatMap((s) => s.items.map((i) => [i.id, searchText(i).toLowerCase()])),
 	), [allSections]);
@@ -955,6 +1039,8 @@ function VisualView({ result, api }) {
 
 	const ctx = {
 		changedSections,
+		changed,
+		changedInside,
 		positions,
 		showCode: api.showCode,
 		collapsedRules,

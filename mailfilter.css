@@ -194,6 +194,11 @@ html.dark-mode .mf-section-dirty { color: #e3b341; }
 	background: #fff;
 }
 .mf-rule-row:hover { border-color: #b8c4cc; }
+
+/* Tinted cards: a problem (red) or unsaved changes (amber). */
+.mf-card.mf-tint-unsaved { background: #fff8e1; border-color: #f0d58c; }
+.mf-card.mf-tint-problem { background: #fdf0f0; border-color: #f0b4b9; }
+.mf-item-dirty { color: #9a6700; font-size: 85%; white-space: nowrap; }
 .mf-action-row { border-style: dashed; }
 
 .mf-toggle {
@@ -375,6 +380,9 @@ html.dark-mode .mf-toolbar { background: #21292c; border-bottom-color: #3c474e; 
 html.dark-mode .mf-section-heading:hover { background: #263038; }
 html.dark-mode .mf-rule-row, html.dark-mode .mf-action-row { background: #232c31; border-color: #3c474e; }
 html.dark-mode .mf-rule-row:hover { border-color: #56646c; }
+html.dark-mode .mf-card.mf-tint-unsaved { background: #33301c; border-color: #6b5a22; }
+html.dark-mode .mf-card.mf-tint-problem { background: #3a2326; border-color: #7a3a40; }
+html.dark-mode .mf-item-dirty { color: #e3b341; }
 html.dark-mode .mf-children { border-left-color: #3c474e; }
 html.dark-mode .mf-section-line + .mf-section-line, html.dark-mode .mf-empty, html.dark-mode .mf-unsupported { color: #a8b4b8; }
 html.dark-mode .mf-if { color: #d2a8ff; }

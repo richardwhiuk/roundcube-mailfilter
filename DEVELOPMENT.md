@@ -83,7 +83,7 @@ run `npm run build`.
 | `visual-edit.test.mjs` | Editing in the visual view; each edit must change only the text it should. |
 | `visual-move.test.mjs` | Drag and drop, Move up/down, Move to section, moving sections. |
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
-| `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, the marker on sections that differ from the saved file, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
+| `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, the markers (and tints) on sections and rules that differ from the saved file, the red tint for rules with problems, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
 | `optimize.test.mjs` | The Optimize button: when it's enabled, what it does, Undo, and an open form. |
 | `shadowed.test.mjs` | The "duplicate" and "never runs" warnings, in the visual and code views. |
@@ -195,6 +195,23 @@ How it behaves, and why:
   is flagged too. maildrop doesn't create folders: it writes the mail to a
   plain file of that name, which IMAP clients don't show. Collapsed rules,
   section headings and the toolbar show counts of the alerts inside them.
+  A card with a problem of its own (or with its inline action's) is tinted
+  red.
+- **Unsaved changes.** The view gets the saved text (`api.savedText`) and
+  reads it once.
+  - A section is marked if its contents, ignoring layout, differ from the
+    saved section with the same heading.
+  - Within each list of items (a section's items, or one rule's sub-rules,
+    keyed by section and the conditions of the rules it's inside), the
+    items are lined up with the saved list's using the History tab's
+    `diffLines`. Each item is compared on one line: a rule's condition plus
+    its own actions, an action, or a comment. Items that don't line up are
+    marked "● Unsaved" and tinted amber: new, edited, or moved, including
+    within the list.
+  - Collapsed rules say "● Unsaved inside". A deleted item shows only on its
+    section.
+  - After a rejected save the saved text isn't known, so nothing is marked
+    except the top of the page.
 - **Folder names** in `.mailfilter` are Dovecot's on-disk Maildir++ names,
   which use modified UTF-7 (`Café` is `Caf&AOk-`, `&` is `&-`). The form
   shows and accepts ordinary text. The list of real folders comes from

@@ -16,7 +16,8 @@ The rules page has three tabs:
   file's comments. Rules can be edited in forms, added, deleted and
   reordered (drag and drop, or Move up/down). Rules that point at a folder
   that doesn't exist, or that can never run (including duplicates), are
-  flagged, and so are sections with unsaved changes. Files using maildrop
+  flagged and tinted red. Rules and sections with unsaved changes are
+  marked, and the rules tinted amber. Files using maildrop
   features beyond simple rules open in the Code tab instead.
 - **Code**: the file itself, with highlighting, and syntax errors marked as
   you type.
