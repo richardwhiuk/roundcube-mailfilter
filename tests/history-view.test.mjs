@@ -88,6 +88,13 @@ test('the History tab is last, on the right, and loads the versions when opened'
 	const p = page();
 	assert.deepEqual(p.$$('[role=tab]').map((t) => t.textContent), ['Visual', 'Code', 'History']);
 	assert.ok(p.$('#mailfilter-tab-history').classList.contains('mailfilter-tab-history'));
+	// The unsaved-changes marker sits just before History, hidden from
+	// screen readers there; a hidden copy outside the tablist announces it.
+	assert.deepEqual([...p.$('[role=tablist]').children].map((e) => e.className),
+		['mailfilter-tab mailfilter-tab-visual', 'mailfilter-tab mailfilter-tab-code', 'mailfilter-dirty', 'mailfilter-tab mailfilter-tab-history']);
+	assert.equal(p.$('.mailfilter-dirty').getAttribute('aria-hidden'), 'true');
+	assert.equal(p.$('.mailfilter-dirty-live').getAttribute('aria-live'), 'polite');
+	assert.equal(p.$('.mailfilter-dirty-live').closest('[role=tablist]'), null);
 	assert.equal(p.requests.length, 0, 'nothing asked until it is opened');
 	await p.open();
 	assert.equal(p.$('#mailfilter-tab-history').getAttribute('aria-selected'), 'true');
@@ -165,6 +172,7 @@ test('Restore puts a version in the editor, unsaved, and Undo takes it back', as
 	assert.deepEqual(p.messages.at(-1), ['Restored 2026-11-28 09:00.', 'confirmation']);
 	assert.equal(p.commands['plugin.mailfilter.save'].enabled, true, 'not saved yet');
 	assert.match(p.$('.mailfilter-dirty').textContent, /Unsaved changes/);
+	assert.match(p.$('.mailfilter-dirty-live').textContent, /Unsaved changes/);
 	p.$('.mf-undo').click();
 	await p.settle();
 	assert.equal(p.textarea.value, v3);

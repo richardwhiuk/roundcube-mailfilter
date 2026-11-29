@@ -159,7 +159,8 @@ function missingFolders(text) {
 }
 
 // Builds the Visual/Code (and History) tab strip and panels (WAI-ARIA tabs
-// pattern). History sits at the right-hand end.
+// pattern). History sits at the right-hand end, with the unsaved-changes
+// marker just before it.
 function buildTabs(withHistory) {
 	const el = (tag, attrs = {}, text) => {
 		const e = document.createElement(tag);
@@ -185,13 +186,20 @@ function buildTabs(withHistory) {
 		panels[name].hidden = true;
 		list.appendChild(tabs[name]);
 	}
-	// Shown while the rules differ from the saved file. Outside the tablist,
-	// which may only contain tabs.
-	const dirty = el('span', { class: 'mailfilter-dirty', 'aria-live': 'polite' });
+	// Shown while the rules differ from the saved file: in the tab strip,
+	// before History, but hidden from screen readers there (a tablist may
+	// only contain tabs). A hidden copy outside it announces the change.
+	const mark = el('span', { class: 'mailfilter-dirty', 'aria-hidden': 'true' });
+	list.insertBefore(mark, tabs.history ?? null);
+	const live = el('span', { class: 'mailfilter-dirty-live', 'aria-live': 'polite' });
 	const strip = el('div', { class: 'mailfilter-tabstrip' });
-	strip.append(list, dirty);
+	strip.append(list, live);
 	wrap.append(strip, ...Object.values(panels));
-	return { wrap, tabs, panels, dirty };
+	const setDirtyText = (text) => {
+		mark.textContent = text;
+		live.textContent = text;
+	};
+	return { wrap, tabs, panels, setDirtyText };
 }
 
 /**
@@ -222,7 +230,7 @@ export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
 	if (options.folders) setFolders(options.folders);
 	if (options.createFolder) setFolderCreator(options.createFolder);
-	const { wrap, tabs, panels, dirty: dirtyMark } = buildTabs(!!options.history);
+	const { wrap, tabs, panels, setDirtyText } = buildTabs(!!options.history);
 	let docVersion = 0; // bumped on every edit, to know when to re-read
 
 	// The saved text, to tell whether the rules have changed (null: the
@@ -233,7 +241,7 @@ export function attach(textarea, options = {}) {
 		const now = saved === null || text !== saved;
 		if (now === dirty) return;
 		dirty = now;
-		dirtyMark.textContent = now ? '● Unsaved changes' : '';
+		setDirtyText(now ? '● Unsaved changes' : '');
 		options.onDirtyChange?.(now);
 	};
 

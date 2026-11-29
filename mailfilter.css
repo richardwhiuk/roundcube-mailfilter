@@ -449,14 +449,25 @@ html.dark-mode .mf-unreachable { background: #4a3a14; color: #ffd27a; }
 	border-bottom: 1px solid #ccc;
 }
 .mailfilter-tabstrip .mailfilter-tabs { border-bottom: none; flex: 1; }
-.mailfilter-dirty {
-	padding: 0 .4em .45em;
+.mailfilter-tabs .mailfilter-dirty {
+	margin-left: auto;
+	align-self: flex-end;
+	padding: 0 .8em .45em;
 	color: #9a6700;
 	font-size: 90%;
 	white-space: nowrap;
 }
 html.dark-mode .mailfilter-tabstrip { border-bottom-color: #3c474e; }
 html.dark-mode .mailfilter-dirty { color: #e3b341; }
+.mailfilter-dirty-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
 
 /* ---- Missing folders ---- */
 
@@ -604,7 +615,8 @@ a.btn.optimize:before {
 
 /* ---- History tab ---- */
 
-.mailfilter-tab-history { margin-left: auto; }
+/* The unsaved-changes marker takes the free space, pushing History (if
+   any) to the right-hand end. */
 
 .mf-history {
 	height: var(--mf-height, 65vh);
