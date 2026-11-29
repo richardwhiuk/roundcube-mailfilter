@@ -593,3 +593,11 @@ html.dark-mode .mf-run-here, html.dark-mode .mf-run-none, html.dark-mode .mf-run
 html.dark-mode .mf-run-unknown, html.dark-mode .mf-run-date, html.dark-mode .mf-run-list .mf-run-more { color: #a8b4b8; }
 html.dark-mode .mf-run-toggle { color: #5fb3f9; }
 html.dark-mode .mf-run-note { color: #e3b341; }
+
+/* The Optimize button's icon in Elastic (a magic wand), like Save's and
+   Discard's: Elastic gives button.btn:before its icon font, and each
+   button class its glyph. */
+button.btn.optimize:before,
+a.btn.optimize:before {
+	content: "\f0d0";
+}

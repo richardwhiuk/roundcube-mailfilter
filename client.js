@@ -8,6 +8,12 @@ rcmail.addEventListener('init', function () {
 	var editor = null;
 	var dirty = false;
 	var submitting = false;
+	// Whether Optimize has something to do (see the editor's optimize()).
+	var optimizable = false;
+	function setOptimizable(can) {
+		optimizable = can;
+		rcmail.enable_command('plugin.mailfilter.optimize', !!form && !!editor && optimizable);
+	}
 
 	// Save is only enabled when there is something to save.
 	function setDirty(d) {
@@ -46,7 +52,13 @@ rcmail.addEventListener('init', function () {
 				onDirtyChange: setDirty,
 				// The mail folders that exist (missing if IMAP couldn't be asked).
 				folders: rcmail.env.mailfilter_folders || null,
-				createFolder: createFolder
+				createFolder: createFolder,
+				onOptimizableChange: function (can) {
+					optimizable = can;
+					if (editor) {
+						setOptimizable(can);
+					}
+				}
 			});
 			dirty = editor.isDirty();
 		} catch (e) {
@@ -96,6 +108,20 @@ rcmail.addEventListener('init', function () {
 		}
 		rcmail.display_message(rcmail.gettext('mailfilter.ruleplaced'), 'notice');
 	}
+
+	// Optimize: remove rules that can never run and combine neighbouring
+	// rules that do the same thing. Not saved: it's an edit like any other.
+	rcmail.register_command('plugin.mailfilter.optimize', function () {
+		if (!editor || !optimizable) {
+			return;
+		}
+		if (editor.isEditing()) {
+			rcmail.display_message(rcmail.gettext('mailfilter.finishfirst'), 'warning');
+			return;
+		}
+		var result = editor.optimize();
+		rcmail.display_message(result.message, result.ok ? 'confirmation' : 'error');
+	}, !!form && !!editor && optimizable);
 
 	rcmail.register_command('plugin.mailfilter.save', function () {
 		if (!form) {

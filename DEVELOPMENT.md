@@ -11,7 +11,7 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `mail.js` | Mail-view script: the "Create rule" and "Run rules" buttons, their dialogs, and the dialogs' requests to the server. |
 | `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), choosing and placing the section (`sections.js`), running the rules against the message (`matcher.js`), and finding other messages to move (`move.js`). Also the "Run rules" dialog (`run.jsx`) and its logic (`scan.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
 | `lib/MessageHeaders.php` | Splits a message's raw headers into fields, unfolded as maildrop does (used by the dialog). |
-| `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); the "unsaved changes" warning on leaving; creating folders. |
+| `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); Optimize (enabled only when it has something to do); the "unsaved changes" warning on leaving; creating folders; picking up a rule from the mail view's Open in rules editor. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
 | `lib/MaildropSyntax.php` | PHP port of the checker (used when saving). |
 | `js/editor.js` | The Visual/Code tabs, and the CodeMirror code editor (highlighting, live errors). |
@@ -83,6 +83,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
+| `optimize.test.mjs` | The Optimize button: when it's enabled, what it does, Undo, and an open form. |
 | `shadowed.test.mjs` | The "duplicate" and "never runs" warnings, in the visual and code views. |
 | `tidy.test.mjs` | Tidying: which rules can never run, which can be combined, the result text, the check, and the command-line tool. |
 | `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, moving (ticks, batches, Stop, failures, missing folders), and `mail.js`'s command. |
@@ -326,11 +327,17 @@ rules, shows what the rules would do, and moves the groups you tick.
 
 ## Tidying a rules file
 
+The rules page's **Optimize** button does this to the rules being edited,
+as one step that Undo reverses; nothing is saved until you press Save. It
+is enabled only when there is something to do (checked a moment after each
+edit) and the visual editor can read the rules. The same can be done from
+the command line, with extra checks:
+
 ```sh
 node tools/tidy-rules.mjs ~/.mailfilter tidied.mailfilter
 ```
 
-This makes a rules file smaller without changing what it does:
+Either way, it makes a rules file smaller without changing what it does:
 
 - **Rules that can never run are removed.** These are rules where an
   earlier rule at the same level always catches their mail first. "Always"
@@ -345,7 +352,7 @@ This makes a rules file smaller without changing what it does:
   sections stay as they are. A rule with a test the editor wouldn't accept
   as typed is left alone.
 
-Everything else keeps its original text. The new file is written only if
+Everything else keeps its original text. The command-line tool writes the new file only if
 it passes the syntax check, maildrop's own parser (if
 `tests/oracle/harness` is built), and gives the same delivery as the
 original for messages made from every test in the file

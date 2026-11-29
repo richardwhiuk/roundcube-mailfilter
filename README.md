@@ -40,6 +40,9 @@ them from the browser without logging in to the server.
 - **Run rules on a folder.** A button above the message list checks the
   folder's messages, or the selected ones, against your rules, shows what
   they would do, and moves the messages into the folders the rules choose.
+- **Optimize.** One button removes rules that can never run and combines
+  neighbouring rules that do the same thing, without changing where any
+  mail goes. Rules that can never run are also flagged as you edit.
 - **Unsaved changes** are marked, with Save and Discard buttons and a warning
   before you leave the page.
 

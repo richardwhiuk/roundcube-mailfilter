@@ -15,8 +15,8 @@ import { linter, lintGutter, lintKeymap, forceLinting } from '@codemirror/lint';
 import { check, highlight, Lexer } from './maildrop-syntax.js';
 import { setFolders, setFolderCreator, foldersKnown, folderExists, onFoldersChange } from './visual/folders.js';
 import { folderToInput } from './visual/drafts.js';
-import { readVisual, printVisualWithPositions } from './visual/model.js';
-import { shadowedRules } from './visual/tidy.js';
+import { readVisual, printVisual, printVisualWithPositions } from './visual/model.js';
+import { shadowedRules, unreachableRules, combinableRuns, tidy } from './visual/tidy.js';
 import { actionParts } from './visual/labels.js';
 import { mountVisual } from './visual/view.jsx';
 
@@ -203,8 +203,11 @@ function buildTabs() {
  *   "Shopping.Beer 52"), so missing ones can be flagged; omit if unknown.
  * options.createFolder(name): creates a folder, returning a Promise that
  *   resolves once setFolders() has been called with the new list.
+ * options.onOptimizableChange(can): called when optimize() starts or stops
+ *   having something to do.
  * Returns { view, hasErrors(), focusFirstError(), showTab(name), currentTab(),
- *   isEditing(), isDirty(), discard(), replaceText(text, offset) }.
+ *   isEditing(), isDirty(), discard(), replaceText(text, offset),
+ *   canOptimize(), optimize() }.
  */
 export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
@@ -223,6 +226,24 @@ export function attach(textarea, options = {}) {
 		dirty = now;
 		dirtyMark.textContent = now ? '● Unsaved changes' : '';
 		options.onDirtyChange?.(now);
+	};
+
+	// Whether optimize() would change anything (see tidy.js): rules that
+	// can never run, or neighbouring rules to combine. Checked a moment
+	// after edits stop, as it reads the whole file.
+	let optimizable = null;
+	let optimizeTimer = null;
+	const updateOptimizable = () => {
+		optimizeTimer = null;
+		const r = readVisual(textarea.value);
+		const now = r.ok && (unreachableRules(r.doc).length > 0 || combinableRuns(r.doc).length > 0);
+		if (now === optimizable) return;
+		optimizable = now;
+		options.onOptimizableChange?.(now);
+	};
+	const queueOptimizable = () => {
+		clearTimeout(optimizeTimer);
+		optimizeTimer = setTimeout(updateOptimizable, 300);
 	};
 
 	const view = new EditorView({
@@ -258,6 +279,7 @@ export function attach(textarea, options = {}) {
 						textarea.value = u.state.doc.toString();
 						docVersion++;
 						updateDirty(textarea.value);
+						queueOptimizable();
 					}
 				}),
 			],
@@ -402,12 +424,23 @@ export function attach(textarea, options = {}) {
 	// Start on the visual view if it can show the rules, unless the server
 	// reported errors (they are marked in the code view).
 	updateDirty(textarea.value);
+	updateOptimizable();
 	const initial = refreshVisual();
 	showTab(initial.ok && !(options.serverErrors ?? []).length ? 'visual' : 'code');
 	// Once more after the page has finished laying out.
 	queueFit();
 
 	const errors = () => view.state.field(analysisField).result.errors;
+
+	// Replaces the rules as one undo step, and shows offset in the code
+	// editor if given.
+	function setText(text, offset) {
+		applyVisualText(text);
+		// The visual view hasn't shown this text yet.
+		visualVersion = -1;
+		if (current === 'visual') refreshVisual();
+		if (offset != null) showCode(offset);
+	}
 
 	return {
 		view,
@@ -439,11 +472,38 @@ export function attach(textarea, options = {}) {
 		 * code editor if given.
 		 */
 		replaceText(text, offset) {
-			applyVisualText(text);
-			// The visual view hasn't shown this text yet.
-			visualVersion = -1;
-			if (current === 'visual') refreshVisual();
-			if (offset != null) showCode(offset);
+			setText(text, offset);
+		},
+		canOptimize: () => !!optimizable,
+		/**
+		 * Removes rules that can never run and combines neighbouring rules
+		 * that do the same (see tidy.js), as one step that Undo can
+		 * reverse. Returns { ok, message }.
+		 */
+		optimize() {
+			const read = readVisual(view.state.doc.toString());
+			if (!read.ok) return { ok: false, message: `The rules can't be optimized: ${read.reason}` };
+			const { removed, combined } = tidy(read.doc);
+			if (!removed.length && !combined.length) return { ok: true, message: 'There was nothing to optimize.' };
+			const out = printVisual(read.doc);
+			// The result must still be readable: a last check before using it.
+			if (!check(out).ok || !readVisual(out).ok) return { ok: false, message: 'The rules could not be optimized.' };
+			setText(out);
+			clearTimeout(optimizeTimer);
+			updateOptimizable();
+			const parts = [];
+			if (removed.length) {
+				parts.push(`removed ${removed.length} ${removed.length === 1 ? 'rule that could' : 'rules that could'} never run`);
+			}
+			if (combined.length) {
+				const n = combined.reduce((sum, c) => sum + c.rules.length, 0);
+				parts.push(`combined ${n} neighbouring rules into ${combined.length}`);
+			}
+			const summary = parts.join(' and ');
+			return {
+				ok: true,
+				message: `Optimized: ${summary}. Not saved yet: check the changes, then Save (Undo puts them back).`,
+			};
 		},
 		hasErrors: () => errors().length > 0,
 		focusFirstError() {
