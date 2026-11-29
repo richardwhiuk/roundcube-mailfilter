@@ -348,6 +348,8 @@ export function attach(textarea, options = {}) {
 
 	const visual = mountVisual(panels.visual, {
 		showCode,
+		// To mark sections with unsaved changes (null: not known).
+		savedText: saved,
 		onChange: applyVisualText,
 		undo: historyCommand(undo),
 		redo: historyCommand(redo),

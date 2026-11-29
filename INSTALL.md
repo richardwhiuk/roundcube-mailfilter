@@ -16,8 +16,8 @@ The rules page has three tabs:
   file's comments. Rules can be edited in forms, added, deleted and
   reordered (drag and drop, or Move up/down). Rules that point at a folder
   that doesn't exist, or that can never run (including duplicates), are
-  flagged. Files using maildrop features beyond simple rules open in the
-  Code tab instead.
+  flagged, and so are sections with unsaved changes. Files using maildrop
+  features beyond simple rules open in the Code tab instead.
 - **Code**: the file itself, with highlighting, and syntax errors marked as
   you type.
 - **History**, on the right: the saved versions (see step 3), each with a

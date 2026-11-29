@@ -10,7 +10,7 @@ import { render } from 'preact';
 import Sortable from 'sortablejs';
 import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
-	sections as makeSections, printVisual, printVisualWithPositions, conditionText, actionText,
+	sections as makeSections, printVisual, printVisualWithPositions, conditionText, actionText, readVisual,
 	insertItem, removeItem, updateItem, makeItem, moveItem, moveSection, findItem,
 } from './model.js';
 import { testParts, joinWord, actionParts, searchText, commentText } from './labels.js';
@@ -37,6 +37,29 @@ function sectionKeys(sections) {
 }
 
 const ruleCount = (items) => items.filter((i) => i.kind === 'rule').length;
+
+// What a section contains, ignoring layout: its comments, rules and
+// actions, in order. Two sections with the same fingerprint do the same.
+function itemPrint(item) {
+	switch (item.kind) {
+	case 'comment': return '#' + item.text;
+	case 'action': return actionText(item.action);
+	case 'rule': return `if (${conditionText(item.condition)}) {${item.children.map(itemPrint).join('\n')}}`;
+	}
+	return '';
+}
+const sectionPrint = (section) => section.items.map(itemPrint).join('\n');
+
+// The saved file's sections' fingerprints, by section key (null if the
+// saved file isn't known or the visual editor can't read it).
+function savedPrints(text) {
+	if (text == null) return null;
+	const r = readVisual(text);
+	if (!r.ok) return null;
+	const all = makeSections(r.doc);
+	const keys = sectionKeys(all);
+	return new Map(all.map((s, n) => [keys[n], sectionPrint(s)]));
+}
 const stop = (fn) => (e) => {
 	e.stopPropagation();
 	fn(e);
@@ -706,6 +729,9 @@ function Section({ section, sectionKey, open, onToggle, ctx, filtering }) {
 								{heading.map((c) => <span class="mf-section-line">{commentText(c.text)}</span>)}
 							</span>
 							<span class="mf-count">{n === 0 ? 'empty' : n === 1 ? '1 rule' : `${n} rules`}</span>
+							{ctx.changedSections.has(sectionKey) && (
+								<span class="mf-section-dirty" title="This section has unsaved changes.">● Unsaved</span>
+							)}
 							<AlertBadge alerts={items.map((i) => ctx.alerts.get(i.id) ?? NO_ALERTS).reduce(addAlerts, NO_ALERTS)} />
 						</button>
 						<Tools>
@@ -794,6 +820,11 @@ function VisualView({ result, api }) {
 	const positions = useMemo(() => (doc ? printVisualWithPositions(doc).positions : new Map()), [doc, version]);
 	const allSections = useMemo(() => (doc ? makeSections(doc) : []), [doc, version]);
 	const keys = useMemo(() => sectionKeys(allSections), [allSections]);
+	// Sections that differ from the saved file: changed, new, or renamed.
+	const saved = useMemo(() => savedPrints(api.savedText), [api.savedText]);
+	const changedSections = useMemo(() => new Set(saved
+		? keys.filter((key, n) => saved.get(key) !== sectionPrint(allSections[n]))
+		: []), [saved, allSections, keys]);
 	const index = useMemo(() => new Map(
 		allSections.flatMap((s) => s.items.map((i) => [i.id, searchText(i).toLowerCase()])),
 	), [allSections]);
@@ -923,6 +954,7 @@ function VisualView({ result, api }) {
 	};
 
 	const ctx = {
+		changedSections,
 		positions,
 		showCode: api.showCode,
 		collapsedRules,

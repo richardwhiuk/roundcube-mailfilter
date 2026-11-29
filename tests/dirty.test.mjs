@@ -190,3 +190,59 @@ test('without the editor, typing in the textarea enables Save', () => {
 	ta.dispatchEvent(new p.window.Event('input'));
 	assert.equal(p.save().enabled, false);
 });
+
+// The sections marked as having unsaved changes, by title.
+const markedSections = (doc) => [...doc.querySelectorAll('.mf-section')]
+	.filter((s) => s.querySelector('.mf-section-dirty'))
+	.map((s) => s.querySelector('.mf-section-title').textContent);
+
+test('sections with unsaved changes are marked, and unmarked when undone', async () => {
+	const p = page(fixture);
+	assert.deepEqual(markedSections(p.doc), []);
+	await deleteRule(p, 'News', 'news.example.com');
+	assert.deepEqual(markedSections(p.doc), ['News']);
+	const mark = p.doc.querySelector('.mf-section-dirty');
+	assert.equal(mark.textContent, '● Unsaved');
+	assert.equal(mark.title, 'This section has unsaved changes.');
+	p.doc.querySelector('.mf-undo').click();
+	await settle(p.window);
+	assert.deepEqual(markedSections(p.doc), []);
+});
+
+test('code edits: a rule moved marks both sections; renamed and new sections are marked; layout alone is not', async () => {
+	const dom = new JSDOM('<form><textarea id="t"></textarea></form>', { runScripts: 'outside-only', pretendToBeVisual: true });
+	const { window } = dom;
+	window.Range.prototype.getClientRects = () => [];
+	window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 });
+	window.eval(bundle);
+	const textarea = window.document.getElementById('t');
+	const rule = (domain, folder) => `if (/^From:.*@${domain}\\.com/)\n{\n  to "Maildir/.${folder}"\n}\n`;
+	const text = '# Shop\n\n' + rule('a', 'Shop') + '\n' + rule('b', 'Shop') + '\n# Travel\n\n' + rule('air', 'Travel') + '\n# Bank\n\n' + rule('bank', 'Bank');
+	textarea.value = text;
+	const ed = window.MailfilterEditor.attach(textarea, {});
+	const show = async (next) => {
+		ed.view.dispatch({ changes: { from: 0, to: ed.view.state.doc.length, insert: next } });
+		ed.showTab('code');
+		ed.showTab('visual');
+		await new Promise((r) => window.setTimeout(r, 0));
+		return markedSections(window.document);
+	};
+	assert.deepEqual(markedSections(window.document), []);
+	// b.com's rule moved from Shop to Travel.
+	const moved = '# Shop\n\n' + rule('a', 'Shop') + '\n# Travel\n\n' + rule('air', 'Travel') + '\n' + rule('b', 'Shop') + '\n# Bank\n\n' + rule('bank', 'Bank');
+	assert.deepEqual(await show(moved), ['Shop', 'Travel']);
+	// Renamed, and a new section.
+	assert.deepEqual(await show(text.replace('# Bank', '# Money') + '\n# New\n'), ['Money', 'New']);
+	// Only blank lines changed: nothing marked.
+	assert.deepEqual(await show(text.replace('# Travel\n\n', '# Travel\n\n\n')), []);
+	// Back as saved.
+	assert.deepEqual(await show(text), []);
+});
+
+test('no section marks when the saved rules aren\'t known (after a rejected save)', async () => {
+	const p = page(fixture, { env: { mailfilter_unsaved: true } });
+	await deleteRule(p, 'News', 'news.example.com');
+	assert.deepEqual(markedSections(p.doc), []);
+	assert.match(p.doc.querySelector('.mailfilter-dirty').textContent, /Unsaved changes/, 'still marked at the top');
+});
+

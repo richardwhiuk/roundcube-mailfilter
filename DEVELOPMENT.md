@@ -83,7 +83,7 @@ run `npm run build`.
 | `visual-edit.test.mjs` | Editing in the visual view; each edit must change only the text it should. |
 | `visual-move.test.mjs` | Drag and drop, Move up/down, Move to section, moving sections. |
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
-| `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
+| `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, the marker on sections that differ from the saved file, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
 | `optimize.test.mjs` | The Optimize button: when it's enabled, what it does, Undo, and an open form. |
 | `shadowed.test.mjs` | The "duplicate" and "never runs" warnings, in the visual and code views. |
