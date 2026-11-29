@@ -22,7 +22,13 @@ const lc = (s) => s.toLowerCase();
 // What a test needs in a header line, as alternatives of literal fragments
 // in order: domain example.com needs "@example.com"; subdomain needs "@"
 // then ".example.com". null if it isn't that simple (patterns, regex, not).
+// Worked out once per test.
+const fragmentCache = new WeakMap();
 function fragments(t) {
+	if (!fragmentCache.has(t)) fragmentCache.set(t, fragmentsOf(t));
+	return fragmentCache.get(t);
+}
+function fragmentsOf(t) {
 	if (t.negate) return null;
 	if (t.type === 'sentTo') return [{ hasaddr: lc(t.address) }];
 	if (t.type !== 'header') return null;
@@ -85,12 +91,15 @@ const anyTest = (rule) => (rule.condition.op === 'or' || rule.condition.tests.le
 export function unreachableRules(doc) {
 	const walk = (items) => {
 		const out = [];
-		const catchers = []; // { test, rule }
+		// { test, rule }, by the header the test looks at: a test can only
+		// catch tests on the same header.
+		const catchers = new Map();
+		const on = (t) => (t.type === 'sentTo' ? 'hasaddr' : t.type === 'header' ? 'h:' + lc(t.header) : null);
 		for (const item of items) {
 			if (item.kind === 'action') break; // nothing after it runs
 			if (item.kind !== 'rule') continue;
 			const { op, tests } = item.condition;
-			const caught = (t) => catchers.find((c) => covers(c.test, t));
+			const caught = (t) => (catchers.get(on(t)) || []).find((c) => covers(c.test, t));
 			let by = null;
 			if (op === 'or' || tests.length === 1) {
 				// Every way it can match is caught.
@@ -106,7 +115,12 @@ export function unreachableRules(doc) {
 			}
 			out.push(...walk(item.children));
 			if (delivers(item) && anyTest(item)) {
-				for (const t of tests) catchers.push({ test: t, rule: item });
+				for (const t of tests) {
+					const key = on(t);
+					if (key === null) continue;
+					if (!catchers.has(key)) catchers.set(key, []);
+					catchers.get(key).push({ test: t, rule: item });
+				}
 			}
 		}
 		return out;
@@ -119,6 +133,14 @@ export function sameDestination({ rule, by }) {
 	if (!simple(rule)) return false;
 	const a = actionText(actionOf(rule).action);
 	return by.every((r) => simple(r) && actionText(actionOf(r).action) === a);
+}
+
+/**
+ * Rules that can never run, for warnings: Map(rule id -> { by: [rules that
+ * catch its mail], same: whether they do the same, i.e. it's a duplicate }).
+ */
+export function shadowedRules(doc) {
+	return new Map(unreachableRules(doc).map((u) => [u.rule.id, { by: u.by, same: sameDestination(u) }]));
 }
 
 /**

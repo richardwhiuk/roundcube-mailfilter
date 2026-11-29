@@ -15,7 +15,9 @@ import { linter, lintGutter, lintKeymap, forceLinting } from '@codemirror/lint';
 import { check, highlight, Lexer } from './maildrop-syntax.js';
 import { setFolders, setFolderCreator, foldersKnown, folderExists, onFoldersChange } from './visual/folders.js';
 import { folderToInput } from './visual/drafts.js';
-import { readVisual } from './visual/model.js';
+import { readVisual, printVisualWithPositions } from './visual/model.js';
+import { shadowedRules } from './visual/tidy.js';
+import { actionParts } from './visual/labels.js';
 import { mountVisual } from './visual/view.jsx';
 
 function analyse(text) {
@@ -94,6 +96,38 @@ function diagnostics(view, serverField) {
 		out.push({ from: line.from, to: Math.max(line.to, line.from), severity: 'error', message: e.message, source: 'server' });
 	}
 	out.push(...missingFolders(doc.toString()));
+	if (result.ok) out.push(...shadowedWarnings(doc));
+	return out;
+}
+
+// Warnings for rules that can never run because an earlier rule always
+// catches their mail first (see tidy.js), on the rule's first line.
+function shadowedWarnings(doc) {
+	const read = readVisual(doc.toString());
+	if (!read.ok) return [];
+	const shadowed = shadowedRules(read.doc);
+	if (!shadowed.size) return [];
+	const { positions } = printVisualWithPositions(read.doc);
+	const lineOf = (rule) => doc.lineAt(positions.get(rule.id)).number;
+	const out = [];
+	for (const [id, s] of shadowed) {
+		const from = positions.get(id);
+		if (from == null || from > doc.length) continue;
+		const line = doc.lineAt(from);
+		const lines = s.by.map(lineOf);
+		const where = lines.length === 1 ? `the rule on line ${lines[0]}` : `the rules on lines ${lines.join(', ')}`;
+		const action = s.by[0].children.find((c) => c.kind === 'action');
+		const what = action ? actionParts(action.action) : null;
+		const does = what ? ` (${what.verb}${what.target ? ' ' + what.target : ''})` : '';
+		out.push({
+			from,
+			to: Math.max(line.to, from + 1),
+			severity: 'warning',
+			message: s.same
+				? `Duplicate: ${where} already does the same for all mail this rule matches${does}, so this rule never runs.`
+				: `This rule never runs: ${where} catches all of its mail first${does}.`,
+		});
+	}
 	return out;
 }
 

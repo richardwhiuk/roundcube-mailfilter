@@ -83,6 +83,7 @@ run `npm run build`.
 | `folders.test.mjs` | Folder names (modified UTF-7), missing-folder warnings, creating folders, and alert counts. |
 | `dirty.test.mjs` | Unsaved changes: the Save and Discard buttons, and the warning on leaving. Runs `client.js` against a small stand-in for Roundcube's `rcmail`. |
 | `fit.test.mjs` | The editor filling the window, in three kinds of page layout. |
+| `shadowed.test.mjs` | The "duplicate" and "never runs" warnings, in the visual and code views. |
 | `tidy.test.mjs` | Tidying: which rules can never run, which can be combined, the result text, the check, and the command-line tool. |
 | `run.test.mjs` | "Run rules": which headers the rules need, what they do with each message, grouping, batching and Stop, the selection, moving (ticks, batches, Stop, failures, missing folders), and `mail.js`'s command. |
 | `message.test.mjs` | The "Create rule" dialog: the conditions offered, section matching and placement, running the rules against a message, warnings about earlier rules, moving messages afterwards, the form, folder creation, a file changed elsewhere, `mail.js` against a stand-in `rcmail`, and the rules page picking up a rule from Open in rules editor. |
@@ -179,7 +180,11 @@ How it behaves, and why:
   ("If" rows, then "Then"). "Sort further with sub-rules" is an action, with
   an optional "Otherwise" for mail no sub-rule matches.
 - **Alerts.** A rule after an action at the same level is "never reached":
-  `to` and `exit` stop processing. A delivery to a folder that doesn't exist
+  `to` and `exit` stop processing. A rule whose mail an earlier rule always
+  catches first is a "duplicate" if that rule does the same, else "never
+  runs" (`shadowedRules()` in `tidy.js`, the check the tidy tool uses). The
+  code view marks these too, on the rule's first line, naming the line of
+  the rule that catches it. A delivery to a folder that doesn't exist
   is flagged too. maildrop doesn't create folders: it writes the mail to a
   plain file of that name, which IMAP clients don't show. Collapsed rules,
   section headings and the toolbar show counts of the alerts inside them.

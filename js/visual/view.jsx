@@ -14,6 +14,7 @@ import {
 	insertItem, removeItem, updateItem, makeItem, moveItem, moveSection, findItem,
 } from './model.js';
 import { testParts, joinWord, actionParts, searchText, commentText } from './labels.js';
+import { shadowedRules } from './tidy.js';
 import {
 	FIELDS, fieldOf, matchOptions, changeField, blankTest, blankDraft, subrulesAction, draftActionProblem,
 	draftFromRule, draftAction, actionFromDraft, draftProblems, conditionFromDraft, folderToInput,
@@ -471,28 +472,57 @@ function MoveTools({ ctx, item }) {
 	);
 }
 
+// A rule in words, for explanations: “From domain is example.com” → Move to Shopping.
+function ruleInWords(rule) {
+	const tests = rule.condition.tests.map((t) => testParts(t).map((p) => p.text).join(' ')).join(` ${joinWord(rule.condition)} `);
+	const action = rule.children.find((c) => c.kind === 'action');
+	const a = action ? actionParts(action.action) : null;
+	return `“${tests}”` + (a ? ` → ${a.verb}${a.target ? ' ' + a.target : ''}` : '');
+}
+
+// Why an item never runs: after an action at the same level ("never
+// reached"), or an earlier rule always catches its mail first ("duplicate"
+// if that rule does the same, else "never runs").
 function Unreachable({ ctx, id }) {
-	return ctx.unreachable.has(id)
-		? (
+	if (ctx.unreachable.has(id)) {
+		return (
 			<span class="mf-unreachable"
 				title="An earlier action at this level already delivers or discards the mail, so this never runs.">
 				never reached
 			</span>
-		)
-		: null;
+		);
+	}
+	const s = ctx.shadowed.get(id);
+	if (!s) return null;
+	const by = s.by.map(ruleInWords).join('; ');
+	const title = s.same
+		? `Duplicate: an earlier rule already does this for all its mail, so this one never runs. ${by}`
+		: `Never runs: an earlier rule catches all its mail first and does something else with it. ${by}`;
+	return (
+		<span class={'mf-unreachable mf-shadowed' + (s.same ? ' mf-duplicate' : '')} title={title} aria-label={title}>
+			{s.same ? 'duplicate' : 'never runs'}
+		</span>
+	);
 }
 
 // Alerts (folders that don't exist, rules that never run) are counted for
 // each item including everything inside it, so collapsed rules and
 // sections can show what they hide.
-const NO_ALERTS = { missing: 0, unreachable: 0 };
-const addAlerts = (a, b) => ({ missing: a.missing + b.missing, unreachable: a.unreachable + b.unreachable });
-const alertTotal = (a) => a.missing + a.unreachable;
+const NO_ALERTS = { missing: 0, unreachable: 0, shadowed: 0, duplicate: 0 };
+const addAlerts = (a, b) => ({
+	missing: a.missing + b.missing,
+	unreachable: a.unreachable + b.unreachable,
+	shadowed: a.shadowed + b.shadowed,
+	duplicate: a.duplicate + b.duplicate,
+});
+const alertTotal = (a) => a.missing + a.unreachable + a.shadowed + a.duplicate;
 
 function describeAlerts(a) {
 	const parts = [];
 	if (a.missing) parts.push(`${a.missing} ${a.missing === 1 ? "folder that doesn't" : "folders that don't"} exist`);
 	if (a.unreachable) parts.push(`${a.unreachable} ${a.unreachable === 1 ? 'rule that is' : 'rules that are'} never reached`);
+	if (a.shadowed) parts.push(`${a.shadowed} ${a.shadowed === 1 ? 'rule that never runs' : 'rules that never run'} (an earlier rule catches their mail)`);
+	if (a.duplicate) parts.push(`${a.duplicate} duplicate ${a.duplicate === 1 ? 'rule' : 'rules'}`);
 	return parts.join(', ');
 }
 
@@ -782,6 +812,8 @@ function VisualView({ result, api }) {
 		if (doc) walk(doc.items);
 		return out;
 	}, [doc, version]);
+	// Rules an earlier rule always catches the mail of (see tidy.js).
+	const shadowed = useMemo(() => (doc ? shadowedRules(doc) : new Map()), [doc, version]);
 	// Alerts for each item, including everything inside it.
 	const alerts = useMemo(() => {
 		const map = new Map();
@@ -789,6 +821,8 @@ function VisualView({ result, api }) {
 			let a = {
 				missing: item.kind === 'action' && item.action.type === 'folder' && !folderExists(item.action.folder) ? 1 : 0,
 				unreachable: unreachable.has(item.id) ? 1 : 0,
+				shadowed: shadowed.has(item.id) && !shadowed.get(item.id).same ? 1 : 0,
+				duplicate: shadowed.has(item.id) && shadowed.get(item.id).same ? 1 : 0,
 			};
 			if (item.kind === 'rule') a = item.children.map(walk).reduce(addAlerts, a);
 			map.set(item.id, a);
@@ -796,7 +830,7 @@ function VisualView({ result, api }) {
 		};
 		if (doc) doc.items.forEach(walk);
 		return map;
-	}, [doc, version, unreachable]);
+	}, [doc, version, unreachable, shadowed]);
 	const allAlerts = doc ? doc.items.map((i) => alerts.get(i.id)).reduce(addAlerts, NO_ALERTS) : NO_ALERTS;
 
 	// Redraw when the list of folders changes (e.g. one was created).
@@ -894,6 +928,7 @@ function VisualView({ result, api }) {
 		collapsedRules,
 		editing,
 		unreachable,
+		shadowed,
 		moveMenu,
 		dragDisabled: !!filter || problemsOnly || !!editing,
 		alerts,
