@@ -10,7 +10,7 @@
 
 import { render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
-import { diffLines, hunks, diffStats } from './diff.js';
+import { diffLines, hunks, diffStats, splitRows } from './diff.js';
 import { compareVersions, summaryText } from './summary.js';
 import { testParts, joinWord, actionParts } from '../visual/labels.js';
 
@@ -127,8 +127,90 @@ function Changes({ before, after }) {
 	);
 }
 
+// Unified or split (side by side): remembered in the browser, falling
+// back to this page if storage isn't allowed.
+const LAYOUT_KEY = 'mailfilter.diffLayout';
+let layoutPref = null;
+function readLayout() {
+	if (layoutPref) return layoutPref;
+	try {
+		layoutPref = window.localStorage.getItem(LAYOUT_KEY) === 'split' ? 'split' : 'unified';
+	} catch (e) {
+		layoutPref = 'unified';
+	}
+	return layoutPref;
+}
+function writeLayout(layout) {
+	layoutPref = layout;
+	try {
+		window.localStorage.setItem(LAYOUT_KEY, layout);
+	} catch (e) {
+		// Remembered for this page only.
+	}
+}
+
+const sign = (l) => (l.type === 'add' ? '+' : l.type === 'del' ? '−' : '');
+const signLabel = (l) => (l.type === 'add' ? 'added' : l.type === 'del' ? 'removed' : undefined);
+
+function UnifiedLines({ lines }) {
+	return (
+		<table class="mf-diff-lines">
+			<tbody>
+				{lines.map((l, j) => (
+					<tr class={`mf-diff-${l.type}`} key={j}>
+						<td class="mf-diff-num">{l.a ?? ''}</td>
+						<td class="mf-diff-num">{l.b ?? ''}</td>
+						<td class="mf-diff-sign" aria-label={signLabel(l)}>{sign(l)}</td>
+						<td class="mf-diff-text">{l.text}</td>
+					</tr>
+				))}
+			</tbody>
+		</table>
+	);
+}
+
+// One side of a split row: the line's number, sign and text, or empty
+// cells where that side has no line.
+function Side({ line, num }) {
+	if (!line) {
+		return <><td class="mf-diff-num mf-diff-empty" /><td class="mf-diff-sign mf-diff-empty" /><td class="mf-diff-text mf-diff-empty" /></>;
+	}
+	const cls = `mf-diff-${line.type}`;
+	return (
+		<>
+			<td class={`mf-diff-num ${cls}`}>{line[num]}</td>
+			<td class={`mf-diff-sign ${cls}`} aria-label={signLabel(line)}>{sign(line)}</td>
+			<td class={`mf-diff-text ${cls}`}>{line.text}</td>
+		</>
+	);
+}
+
+function SplitLines({ lines }) {
+	return (
+		<table class="mf-diff-lines mf-diff-split">
+			<colgroup>
+				<col class="mf-diff-col-num" /><col class="mf-diff-col-sign" /><col />
+				<col class="mf-diff-col-num" /><col class="mf-diff-col-sign" /><col />
+			</colgroup>
+			<tbody>
+				{splitRows(lines).map((r, j) => (
+					<tr key={j}>
+						<Side line={r.left} num="a" />
+						<Side line={r.right} num="b" />
+					</tr>
+				))}
+			</tbody>
+		</table>
+	);
+}
+
 function Diff({ before, after, empty }) {
 	const [all, setAll] = useState(false);
+	const [layout, setLayout] = useState(readLayout);
+	const choose = (l) => {
+		writeLayout(l);
+		setLayout(l);
+	};
 	const { parts, stats } = useMemo(() => {
 		const d = diffLines(before, after);
 		return { parts: hunks(d), stats: diffStats(d) };
@@ -146,11 +228,26 @@ function Diff({ before, after, empty }) {
 	const total = parts.reduce((n, h) => n + h.lines.length, 0);
 	return (
 		<div class="mf-diff">
-			<p class="mf-diff-stats">
-				<span class="mf-diff-added">{plural(stats.added, 'line', 'lines')} added</span>
-				{', '}
-				<span class="mf-diff-removed">{plural(stats.removed, 'line', 'lines')} removed</span>
-			</p>
+			<div class="mf-diff-stats">
+				<span>
+					<span class="mf-diff-added">{plural(stats.added, 'line', 'lines')} added</span>
+					{', '}
+					<span class="mf-diff-removed">{plural(stats.removed, 'line', 'lines')} removed</span>
+				</span>
+				<span class="mf-diff-layout" role="group" aria-label="Diff layout">
+					{[['unified', 'Unified'], ['split', 'Split']].map(([value, label]) => (
+						<button
+							type="button"
+							key={value}
+							class={`mf-diff-layout-${value}${layout === value ? ' selected' : ''}`}
+							aria-pressed={layout === value ? 'true' : 'false'}
+							onClick={() => choose(value)}
+						>
+							{label}
+						</button>
+					))}
+				</span>
+			</div>
 			{shown.map((h, i) => {
 				const first = h.lines.find((l) => l.b !== null) ?? h.lines[0];
 				return (
@@ -159,20 +256,7 @@ function Diff({ before, after, empty }) {
 							{h.section ? <>In <strong>{h.section}</strong></> : 'At the start'}
 							<span class="mf-hunk-where">{first.b !== null ? `line ${first.b}` : `old line ${first.a}`}</span>
 						</div>
-						<table class="mf-diff-lines">
-							<tbody>
-								{h.lines.map((l, j) => (
-									<tr class={`mf-diff-${l.type}`} key={j}>
-										<td class="mf-diff-num">{l.a ?? ''}</td>
-										<td class="mf-diff-num">{l.b ?? ''}</td>
-										<td class="mf-diff-sign" aria-label={l.type === 'add' ? 'added' : l.type === 'del' ? 'removed' : undefined}>
-											{l.type === 'add' ? '+' : l.type === 'del' ? '−' : ''}
-										</td>
-										<td class="mf-diff-text">{l.text}</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
+						{layout === 'split' ? <SplitLines lines={h.lines} /> : <UnifiedLines lines={h.lines} />}
 					</div>
 				);
 			})}

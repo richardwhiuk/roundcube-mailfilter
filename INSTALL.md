@@ -22,8 +22,9 @@ The rules page has three tabs:
   you type.
 - **History**, on the right: the saved versions (see step 3), each with a
   summary of what that save changed ("2 rules added, 1 changed"). For the
-  one selected, it lists the changes rule by rule, then line by line, or
-  compares it with the rules being edited. **Download** saves a version as a
+  one selected, it lists the changes rule by rule, then line by line
+  (unified, or split side by side), or compares it with the rules being
+  edited. **Download** saves a version as a
   file. **Restore this version** puts it in the editor; like any other edit,
   it isn't saved until you press Save, and Undo takes it back.
 

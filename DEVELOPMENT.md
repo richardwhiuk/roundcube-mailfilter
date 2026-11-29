@@ -383,7 +383,9 @@ the pruning table).
 - **The diff** (`js/history/diff.js`) is Myers' algorithm in linear space,
   so diffing a whole rewrite (such as Optimize's) of a 256 KB file is quick.
   Hunks are labelled with the nearest `# heading` above, as git labels them
-  with a function name. Diffs over 1,500 lines are shown in part until
+  with a function name. The split view pairs each change's removed and
+  added lines row by row (`splitRows`). The unified or split choice is kept
+  in `localStorage` (`mailfilter.diffLayout`). Diffs over 1,500 lines are shown in part until
   asked.
 
 ## Tidying a rules file

@@ -180,3 +180,32 @@ export function diffStats(diff) {
 	}
 	return { added, removed };
 }
+
+/**
+ * A hunk's lines as rows for a side-by-side view: unchanged lines on both
+ * sides; within each change, removed lines (left) paired row by row with
+ * added lines (right), and empty cells where one side has more.
+ *
+ * @returns {Array<{left: object|null, right: object|null}>} diffLines' entries
+ */
+export function splitRows(lines) {
+	const rows = [];
+	let i = 0;
+	while (i < lines.length) {
+		if (lines[i].type === 'same') {
+			rows.push({ left: lines[i], right: lines[i] });
+			i++;
+			continue;
+		}
+		const dels = [];
+		const adds = [];
+		while (i < lines.length && lines[i].type !== 'same') {
+			(lines[i].type === 'del' ? dels : adds).push(lines[i]);
+			i++;
+		}
+		for (let k = 0; k < Math.max(dels.length, adds.length); k++) {
+			rows.push({ left: dels[k] ?? null, right: adds[k] ?? null });
+		}
+	}
+	return rows;
+}

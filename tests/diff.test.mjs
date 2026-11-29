@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { splitLines, diffLines, hunks, diffStats } from '../js/history/diff.js';
+import { splitLines, diffLines, hunks, diffStats, splitRows } from '../js/history/diff.js';
 
 const fixture = readFileSync(new URL('./fixtures/sample.mailfilter', import.meta.url), 'utf8');
 
@@ -125,4 +125,11 @@ test('the fixture, and the real rules if present', () => {
 		assert.deepEqual(rd.filter((x) => x.type !== 'add').map((x) => x.text), splitLines(a));
 		assert.deepEqual(rd.filter((x) => x.type !== 'del').map((x) => x.text), splitLines(b));
 	}
+});
+
+test('splitRows: changes paired row by row', () => {
+	const rows = splitRows(diffLines('a\nb\nc\nd\n', 'a\nB\nC\nX\nd\n'));
+	const side = (l) => (l ? l.type[0] + l.text : '-');
+	assert.deepEqual(rows.map((r) => side(r.left) + ' ' + side(r.right)), ['sa sa', 'db aB', 'dc aC', '- aX', 'sd sd']);
+	assert.deepEqual(splitRows(diffLines('a\nb\n', 'a\n')).map((r) => side(r.left) + ' ' + side(r.right)), ['sa sa', 'db -']);
 });

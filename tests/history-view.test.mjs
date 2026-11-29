@@ -25,7 +25,7 @@ const TEXTS = { '.mailfilter': v3, '.mailfilter.20261129T120930Z': v2, '.mailfil
 
 function page({ text = v3, versions = VERSIONS, texts = TEXTS, server } = {}) {
 	const dom = new JSDOM('<form id="mailfilter-form"><input type="hidden" name="_hash" value="h"><textarea id="mailfilter-rules"></textarea></form>',
-		{ runScripts: 'outside-only', pretendToBeVisual: true });
+		{ runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://mail.example.com/' });
 	const { window } = dom;
 	window.Range.prototype.getClientRects = () => [];
 	window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 });
@@ -104,7 +104,7 @@ test('what this save changed: the version before it against this one', async () 
 	const p = page();
 	await p.open();
 	assert.equal(p.$('.mf-history-modes input').checked, true, 'the default');
-	assert.equal(p.$('.mf-diff-stats').textContent, '1 line added, 1 line removed');
+	assert.equal(p.$('.mf-diff-stats > span').textContent, '1 line added, 1 line removed');
 	assert.equal(p.$$('.mf-hunk').length, 1);
 	assert.equal(p.$('.mf-hunk-head').textContent, 'In Travelline 12', 'where the hunk starts, with its context');
 	assert.ok(p.diffText().includes('15||−|if (/^From:.*@air\\.com/)'));
@@ -112,7 +112,7 @@ test('what this save changed: the version before it against this one', async () 
 	// An older version.
 	p.$$('.mf-history-item')[1].click();
 	await p.settle();
-	assert.equal(p.$('.mf-diff-stats').textContent, '5 lines added, 0 lines removed');
+	assert.equal(p.$('.mf-diff-stats > span').textContent, '5 lines added, 0 lines removed');
 	assert.equal(p.$('.mf-hunk-head strong').textContent, 'Shop');
 	// The oldest: nothing to compare with.
 	p.$$('.mf-history-item')[2].click();
@@ -133,7 +133,7 @@ test('compared with your rules now, including unsaved edits', async () => {
 	// An older version against the rules now.
 	p.$$('.mf-history-item')[2].click();
 	await p.settle();
-	assert.equal(p.$('.mf-diff-stats').textContent, '6 lines added, 1 line removed', 'the b.com rule, and air to rail');
+	assert.equal(p.$('.mf-diff-stats > span').textContent, '6 lines added, 1 line removed', 'the b.com rule, and air to rail');
 	// An unsaved edit (deleting the b.com rule in the visual view) shows up
 	// next time the tab is opened.
 	p.$('#mailfilter-tab-visual').click();
@@ -146,7 +146,7 @@ test('compared with your rules now, including unsaved edits', async () => {
 	await p.open();
 	p.$$('.mf-history-item')[0].click();
 	await p.settle();
-	assert.equal(p.$('.mf-diff-stats').textContent, '0 lines added, 5 lines removed');
+	assert.equal(p.$('.mf-diff-stats > span').textContent, '0 lines added, 5 lines removed');
 	assert.ok(p.diffText().includes('8||−|if (/^From:.*@b\\.com/)'));
 });
 
@@ -324,4 +324,32 @@ test('Download saves the version as a text file', async () => {
 	p.$('.mf-history-download').click();
 	assert.equal(clicks[1][0], 'mailfilter-19700101T000003Z.txt');
 	assert.equal(await saved[1].text(), v3);
+});
+
+test('split view: old on the left, new on the right, remembered', async () => {
+	const p = page();
+	await p.open();
+	const buttons = () => p.$$('.mf-diff-layout button');
+	assert.deepEqual(buttons().map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Unified', 'true'], ['Split', 'false']]);
+	assert.equal(p.$('.mf-diff-split'), null);
+	buttons()[1].click();
+	await p.settle();
+	assert.ok(p.$('.mf-diff-split'));
+	assert.equal(buttons()[1].getAttribute('aria-pressed'), 'true');
+	// The changed line: removed on the left, added on the right, one row.
+	const rows = p.$$('.mf-diff-split tr').map((tr) => [...tr.children].map((td) => td.textContent).join('|'));
+	assert.ok(rows.includes('15|−|if (/^From:.*@air\\.com/)|15|+|if (/^From:.*@rail\\.com/)'), rows.join('\n'));
+	assert.ok(rows.includes('13||# Travel|13||# Travel'), 'unchanged lines on both sides');
+	assert.equal(p.window.localStorage.getItem('mailfilter.diffLayout'), 'split');
+	// Still split for another version.
+	p.$$('.mf-history-item')[1].click();
+	await p.settle();
+	assert.ok(p.$('.mf-diff-split'));
+	const added = p.$$('.mf-diff-split tr').filter((tr) => tr.children[2].classList.contains('mf-diff-empty'));
+	assert.equal(added.length, 5, 'added lines have nothing on the left');
+	// And back.
+	buttons()[0].click();
+	await p.settle();
+	assert.equal(p.$('.mf-diff-split'), null);
+	assert.equal(p.window.localStorage.getItem('mailfilter.diffLayout'), 'unified');
 });
