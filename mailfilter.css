@@ -674,6 +674,18 @@ a.btn.optimize:before {
 .mf-change-group ul { margin: 0; padding: 0; list-style: none; }
 .mf-change-group li { margin: .1em 0; }
 .mf-change-where, .mf-change-arrow, .mf-change-more { color: #6e7781; }
+.mf-change-rule {
+	display: inline;
+	padding: .05em .4em;
+	border: 1px solid #e1e4e8;
+	border-radius: 4px;
+	background: #f6f8fa;
+	line-height: 1.8;
+	box-decoration-break: clone;
+	-webkit-box-decoration-break: clone;
+	overflow-wrap: anywhere;
+}
+.mf-change-rule .mf-condition { flex: none; }
 .mf-history-body { flex: 1; overflow: auto; padding: .6em .8em; }
 .mf-history-note { color: #555; margin: .4em 0; }
 
@@ -721,6 +733,7 @@ html.dark-mode .mf-diff-added, html.dark-mode .mf-diff-add .mf-diff-sign { color
 html.dark-mode .mf-diff-removed, html.dark-mode .mf-diff-del .mf-diff-sign { color: #f85149; }
 html.dark-mode .mf-history-change, html.dark-mode .mf-change-where, html.dark-mode .mf-change-arrow, html.dark-mode .mf-change-more { color: #8b989e; }
 html.dark-mode .mf-change-group { border-left-color: #3c474e; }
+html.dark-mode .mf-change-rule { background: #263038; border-color: #3c474e; }
 html.dark-mode .mf-change-group.mf-change-added { border-left-color: #56d364; }
 html.dark-mode .mf-change-group.mf-change-removed { border-left-color: #f85149; }
 html.dark-mode .mf-change-group.mf-change-changed { border-left-color: #d29922; }

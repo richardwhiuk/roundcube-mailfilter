@@ -262,10 +262,17 @@ test('the changes, rule by rule, above the lines', async () => {
 	const p = page();
 	await p.open();
 	const groups = () => p.$$('.mf-change-group').map((g) => g.textContent);
-	assert.deepEqual(groups(), ['Changed (1)“From domain is air.com” → Move to Travel became “From domain is rail.com” → Move to Travel in Travel']);
+	assert.deepEqual(groups(), ['Changed (1)From domain is air.com → Travel became From domain is rail.com → Travel in Travel']);
+	// Each rule boxed, with its plain words as a tooltip.
+	const boxes = p.$$('.mf-change-rule');
+	assert.equal(boxes.length, 2);
+	assert.equal(boxes[0].title, 'From domain is air.com → Move to Travel');
+	assert.equal(boxes[0].querySelector('.mf-field').textContent, 'From');
+	assert.equal(boxes[0].querySelector('.mf-value').textContent, 'air.com');
+	assert.equal(boxes[0].querySelector('.mf-target').textContent, 'Travel');
 	p.$$('.mf-history-item')[1].click();
 	await p.settle();
-	assert.deepEqual(groups(), ['Added (1)“From domain is b.com” → Move to Shop in Shop']);
+	assert.deepEqual(groups(), ['Added (1)From domain is b.com → Shop in Shop']);
 	// Compared with the rules now.
 	p.$$('.mf-history-modes input')[1].click();
 	await p.settle();

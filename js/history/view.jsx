@@ -12,6 +12,7 @@ import { render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import { diffLines, hunks, diffStats } from './diff.js';
 import { compareVersions, summaryText } from './summary.js';
+import { testParts, joinWord, actionParts } from '../visual/labels.js';
 
 /** Diffs longer than this many lines are shown in part until asked. */
 export const SHOW_LINES = 1500;
@@ -50,17 +51,62 @@ function changeLine(before, after) {
 	return `+${s.added} −${s.removed} lines`;
 }
 
-// The changes, rule by rule, in words.
+// A rule as the visual view shows it (field in bold, values in
+// monospace, the action as a chip), boxed so it's clear where it ends.
+function RuleText({ entry, title }) {
+	const { rule, depth } = entry;
+	const out = [];
+	rule.condition.tests.forEach((t, n) => {
+		if (n) out.push(<span class="mf-join"> {joinWord(rule.condition)} </span>);
+		testParts(t).forEach((p, k) => {
+			if (k) out.push(' ');
+			out.push(<span class={'mf-' + p.role}>{p.text}</span>);
+		});
+	});
+	const actions = rule.children.filter((c) => c.kind === 'action');
+	return (
+		<span class="mf-change-rule" title={title ?? entry.words}>
+			{depth > 0 && <span class="mf-match">sub-rule: </span>}
+			<span class="mf-condition">{out}</span>
+			{actions.map((c, i) => {
+				const p = actionParts(c.action);
+				return (
+					<span key={i}>
+						{' '}
+						<span class={'mf-action-chip mf-action-' + p.kind}>
+							<span class="mf-verb">{p.kind === 'discard' ? p.verb : '→ '}</span>
+							{p.kind === 'forward' && <span class="mf-verb">forward to </span>}
+							{p.target && <span class="mf-target">{p.target}</span>}
+						</span>
+					</span>
+				);
+			})}
+			{!actions.length && rule.children.some((c) => c.kind === 'rule') && <span class="mf-match"> → sub-rules</span>}
+		</span>
+	);
+}
+
+// The changes, rule by rule.
 function Changes({ before, after }) {
 	const c = useMemo(() => compareVersions(before, after), [before, after]);
 	if (!c) return null;
 	const where = (section) => (section ? <span class="mf-change-where"> in {section}</span> : null);
 	const groups = [
-		['Added', 'mf-change-added', c.added.map((e) => <>{e.words}{where(e.section)}</>)],
-		['Removed', 'mf-change-removed', c.removed.map((e) => <>{e.words}{where(e.section)}</>)],
-		['Changed', 'mf-change-changed', c.changed.map(({ before: b, after: a }) => <>{b.words} <span class="mf-change-arrow">became</span> {a.words}{where(a.section)}</>)],
-		['Combined', 'mf-change-changed', c.combined.map(({ from, into }) => <>{from.length} rules <span class="mf-change-arrow">became</span> {into.words}{where(into.section)}</>)],
-		['Moved', 'mf-change-moved', c.moved.map((m) => <>{m.entry.words}<span class="mf-change-where"> from {m.from ?? 'the start'} to {m.to ?? 'the start'}</span></>)],
+		['Added', 'mf-change-added', c.added.map((e) => <><RuleText entry={e} />{where(e.section)}</>)],
+		['Removed', 'mf-change-removed', c.removed.map((e) => <><RuleText entry={e} />{where(e.section)}</>)],
+		['Changed', 'mf-change-changed', c.changed.map(({ before: b, after: a }) => (
+			<><RuleText entry={b} /> <span class="mf-change-arrow">became</span> <RuleText entry={a} />{where(a.section)}</>
+		))],
+		['Combined', 'mf-change-changed', c.combined.map(({ from, into }) => (
+			<>
+				<span class="mf-change-arrow">{from.length} rules combined into</span>{' '}
+				<RuleText entry={into} title={'Combined from:\n' + from.map((e) => e.words).join('\n')} />
+				{where(into.section)}
+			</>
+		))],
+		['Moved', 'mf-change-moved', c.moved.map((m) => (
+			<><RuleText entry={m.entry} /><span class="mf-change-where"> from {m.from ?? 'the start'} to {m.to ?? 'the start'}</span></>
+		))],
 		['Sections added', 'mf-change-added', c.sectionsAdded.map((t) => <>{t}</>)],
 		['Sections removed', 'mf-change-removed', c.sectionsRemoved.map((t) => <>{t}</>)],
 		['Sections renamed', 'mf-change-changed', c.sectionsRenamed.map((r) => <>{r.from} <span class="mf-change-arrow">became</span> {r.to}</>)],

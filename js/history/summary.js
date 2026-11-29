@@ -26,6 +26,9 @@ export function ruleEntries(doc) {
 				fields: [...new Set(item.condition.tests.map((t) => (t.type === 'header' ? t.header.toLowerCase() : t.type)))].sort().join(','),
 				section,
 				words: ruleWords(item, parents.length),
+				// For showing it as the visual view does.
+				rule: item,
+				depth: parents.length,
 			});
 			walk(item.children, section, [...parents, cond]);
 		}
@@ -37,7 +40,7 @@ export function ruleEntries(doc) {
 	return out;
 }
 
-/** A rule in words: “From domain is a.com” → Move to Shop. */
+/** A rule in plain words: From domain is a.com → Move to Shop. */
 export function ruleWords(rule, depth = 0) {
 	const tests = rule.condition.tests.map((t) => testParts(t).map((p) => p.text).join(' ')).join(` ${joinWord(rule.condition)} `);
 	const actions = rule.children.filter((c) => c.kind === 'action').map((c) => {
@@ -46,7 +49,7 @@ export function ruleWords(rule, depth = 0) {
 	});
 	const hasSubrules = rule.children.some((c) => c.kind === 'rule');
 	const then = actions.length ? actions.join(', ') : hasSubrules ? 'sub-rules' : '';
-	return `${depth ? '(sub-rule) ' : ''}“${tests}”${then ? ' → ' + then : ''}`;
+	return `${depth ? '(sub-rule) ' : ''}${tests}${then ? ' → ' + then : ''}`;
 }
 
 const sectionTitles = (doc) => sections(doc).filter((s) => s.heading.length).map((s) => commentText(s.heading[0].text).trim());
@@ -64,7 +67,8 @@ function takeMatch(pool, match) {
  *   { added: [entry], removed: [entry], changed: [{ before, after }], combined: [{ from: [entry], into }],
  *     moved: [{ entry, from, to }], sectionsAdded: [title], sectionsRemoved: [title],
  *     sectionsRenamed: [{ from, to }] }
- *   where entries have `words` describing the rule and `section` its
+ *   where entries have `words` describing the rule (and `rule`, the
+ *   model's rule, and `depth`, how deeply nested it is) and `section` its
  *   section's title (null before the first heading).
  */
 export function compareVersions(before, after) {

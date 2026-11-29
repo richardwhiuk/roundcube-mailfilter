@@ -24,16 +24,16 @@ test('a rule added and removed, in words, with its section', () => {
 	const after = file(['Shop', rule(from('a.com'), 'Shop')], ['Travel', rule(from('air.com'), 'Travel'), rule('hasaddr("trips@me.com")', 'Travel')]);
 	const c = compareVersions(base, after);
 	assert.equal(summaryText(c), '1 rule added, 1 removed');
-	assert.deepEqual(words(c, 'added'), ['“Sent to trips@me.com” → Move to Travel']);
+	assert.deepEqual(words(c, 'added'), ['Sent to trips@me.com → Move to Travel']);
 	assert.equal(c.added[0].section, 'Travel');
-	assert.deepEqual(words(c, 'removed'), ['“From domain is b.com” → Move to Shop']);
+	assert.deepEqual(words(c, 'removed'), ['From domain is b.com → Move to Shop']);
 });
 
 test('changed: a new action, or a new condition for the same action', () => {
 	let c = compareVersions(base, base.replace('Maildir/.Travel', 'Maildir/.Trips'));
 	assert.equal(summaryText(c), '1 rule changed');
-	assert.equal(c.changed[0].before.words, '“From domain is air.com” → Move to Travel');
-	assert.equal(c.changed[0].after.words, '“From domain is air.com” → Move to Trips');
+	assert.equal(c.changed[0].before.words, 'From domain is air.com → Move to Travel');
+	assert.equal(c.changed[0].after.words, 'From domain is air.com → Move to Trips');
 	// A domain changed.
 	c = compareVersions(base, base.replace('air\\.com', 'rail\\.com'));
 	assert.equal(summaryText(c), '1 rule changed');
@@ -64,14 +64,14 @@ test('combined, as Optimize does', () => {
 	tidy(r.doc);
 	const c = compareVersions(text, printVisual(r.doc));
 	assert.equal(summaryText(c), '3 rules combined into 1');
-	assert.equal(c.combined[0].into.words, '“From domain is a.com or From domain is b.com or From domain is c.com” → Move to Shop');
+	assert.equal(c.combined[0].into.words, 'From domain is a.com or From domain is b.com or From domain is c.com → Move to Shop');
 });
 
 test('sub-rules are compared in their place', () => {
 	const nested = (inner) => `if (/^To:.*@me\\.com/)\n{\n  if (${inner})\n  {\n    to "Maildir/.Me"\n  }\n}\n`;
 	const c = compareVersions(nested(from('a.com')), nested(from('b.com')));
 	assert.equal(summaryText(c), '1 rule changed');
-	assert.equal(c.changed[0].after.words, '(sub-rule) “From domain is b.com” → Move to Me');
+	assert.equal(c.changed[0].after.words, '(sub-rule) From domain is b.com → Move to Me');
 });
 
 test('rules the visual editor can\'t read: no summary', () => {
