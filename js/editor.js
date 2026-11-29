@@ -19,6 +19,7 @@ import { readVisual, printVisual, printVisualWithPositions } from './visual/mode
 import { shadowedRules, unreachableRules, combinableRuns, tidy } from './visual/tidy.js';
 import { actionParts } from './visual/labels.js';
 import { mountVisual } from './visual/view.jsx';
+import { mountHistory } from './history/view.jsx';
 
 function analyse(text) {
 	return { result: check(text), spans: highlight(text) };
@@ -157,8 +158,9 @@ function missingFolders(text) {
 	return out;
 }
 
-// Builds the Visual/Code tab strip and panels (WAI-ARIA tabs pattern).
-function buildTabs() {
+// Builds the Visual/Code (and History) tab strip and panels (WAI-ARIA tabs
+// pattern). History sits at the right-hand end.
+function buildTabs(withHistory) {
 	const el = (tag, attrs = {}, text) => {
 		const e = document.createElement(tag);
 		for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -169,9 +171,11 @@ function buildTabs() {
 	const list = el('div', { class: 'mailfilter-tabs', role: 'tablist', 'aria-label': 'Editor view' });
 	const tabs = {};
 	const panels = {};
-	for (const [name, label] of [['visual', 'Visual'], ['code', 'Code']]) {
+	const names = [['visual', 'Visual'], ['code', 'Code']];
+	if (withHistory) names.push(['history', 'History']);
+	for (const [name, label] of names) {
 		tabs[name] = el('button', {
-			type: 'button', role: 'tab', id: `mailfilter-tab-${name}`, class: 'mailfilter-tab',
+			type: 'button', role: 'tab', id: `mailfilter-tab-${name}`, class: `mailfilter-tab mailfilter-tab-${name}`,
 			'aria-controls': `mailfilter-panel-${name}`, 'aria-selected': 'false', tabindex: '-1',
 		}, label);
 		panels[name] = el('div', {
@@ -186,7 +190,7 @@ function buildTabs() {
 	const dirty = el('span', { class: 'mailfilter-dirty', 'aria-live': 'polite' });
 	const strip = el('div', { class: 'mailfilter-tabstrip' });
 	strip.append(list, dirty);
-	wrap.append(strip, panels.visual, panels.code);
+	wrap.append(strip, ...Object.values(panels));
 	return { wrap, tabs, panels, dirty };
 }
 
@@ -205,6 +209,11 @@ function buildTabs() {
  *   resolves once setFolders() has been called with the new list.
  * options.onOptimizableChange(can): called when optimize() starts or stops
  *   having something to do.
+ * options.history: { list(), load(name) } returning Promises of the saved
+ *   versions and of one version's text (see js/history/view.jsx); adds the
+ *   History tab.
+ * options.onRestore(version): called after a version from the History tab
+ *   is put in the editor.
  * Returns { view, hasErrors(), focusFirstError(), showTab(name), currentTab(),
  *   isEditing(), isDirty(), discard(), replaceText(text, offset),
  *   canOptimize(), optimize() }.
@@ -213,7 +222,7 @@ export function attach(textarea, options = {}) {
 	const serverField = serverErrorsField(options.serverErrors ?? []);
 	if (options.folders) setFolders(options.folders);
 	if (options.createFolder) setFolderCreator(options.createFolder);
-	const { wrap, tabs, panels, dirty: dirtyMark } = buildTabs();
+	const { wrap, tabs, panels, dirty: dirtyMark } = buildTabs(!!options.history);
 	let docVersion = 0; // bumped on every edit, to know when to re-read
 
 	// The saved text, to tell whether the rules have changed (null: the
@@ -346,9 +355,25 @@ export function attach(textarea, options = {}) {
 		return visualResult;
 	};
 
+	// The History tab. Restoring a version is an edit like any other: one
+	// undo step, not saved until Save. It shows in the tab used last.
+	let lastEditTab = null;
+	const historyView = options.history && mountHistory(panels.history, {
+		list: options.history.list,
+		load: options.history.load,
+		currentText: () => view.state.doc.toString(),
+		restore(text, version) {
+			setText(text);
+			showTab(lastEditTab === 'visual' && readVisual(text).ok ? 'visual' : 'code');
+			options.onRestore?.(version);
+		},
+	});
+
 	let current = null;
 	function showTab(name, focusTab = false) {
 		if (name === 'visual') refreshVisual();
+		if (name === 'history' && current !== 'history') historyView.show();
+		if (name !== 'history') lastEditTab = name;
 		for (const n of Object.keys(tabs)) {
 			const on = n === name;
 			tabs[n].setAttribute('aria-selected', on ? 'true' : 'false');
@@ -439,6 +464,8 @@ export function attach(textarea, options = {}) {
 		// The visual view hasn't shown this text yet.
 		visualVersion = -1;
 		if (current === 'visual') refreshVisual();
+		// e.g. Optimize pressed while looking at the history.
+		if (current === 'history') historyView.show();
 		if (offset != null) showCode(offset);
 	}
 

@@ -40,6 +40,61 @@ rcmail.addEventListener('init', function () {
 		pendingFolder = null;
 	});
 
+	// The History tab's requests: the saved versions, and one version's
+	// text. Each answers with a command (or an error command, with the
+	// version's name for a version), or not at all if the request failed.
+	var historyPending = { list: [], load: {} };
+	function historyRequest(action, params, key) {
+		return new Promise(function (resolve, reject) {
+			var waiting = { resolve: resolve, reject: reject };
+			if (key === null) {
+				historyPending.list.push(waiting);
+			} else {
+				(historyPending.load[key] = historyPending.load[key] || []).push(waiting);
+			}
+			var xhr = rcmail.http_get(action, params, false);
+			if (xhr && xhr.always) {
+				xhr.always(function () {
+					setTimeout(function () {
+						settleHistory(key, false, { message: rcmail.gettext('mailfilter.noresponse') }, waiting);
+					}, 0);
+				});
+			}
+		});
+	}
+	// Settles the requests waiting for key (null: the list), or only one.
+	function settleHistory(key, ok, args, only) {
+		var queue = key === null ? historyPending.list : (historyPending.load[key] || []);
+		for (var i = queue.length - 1; i >= 0; i--) {
+			if (only && queue[i] !== only) {
+				continue;
+			}
+			var w = queue.splice(i, 1)[0];
+			if (ok) {
+				w.resolve(args);
+			} else {
+				w.reject(new Error(args.message));
+			}
+		}
+	}
+	rcmail.addEventListener('plugin.mailfilter_history', function (args) {
+		settleHistory(null, true, args.versions || []);
+	});
+	rcmail.addEventListener('plugin.mailfilter_version', function (args) {
+		settleHistory(args.name, true, args.text);
+	});
+	rcmail.addEventListener('plugin.mailfilter_history_error', function (args) {
+		settleHistory(args.name || null, false, args);
+	});
+	var historySource = {
+		list: function () {
+			return historyRequest('plugin.mailfilter.history', {}, null);
+		},
+		load: function (name) {
+			return historyRequest('plugin.mailfilter.version', { _name: name }, name);
+		}
+	};
+
 	// Upgrade the textarea to the syntax-checking editor if it loaded.
 	if (textarea && window.MailfilterEditor) {
 		try {
@@ -53,6 +108,10 @@ rcmail.addEventListener('init', function () {
 				// The mail folders that exist (missing if IMAP couldn't be asked).
 				folders: rcmail.env.mailfilter_folders || null,
 				createFolder: createFolder,
+				history: form ? historySource : null,
+				onRestore: function (version) {
+					rcmail.display_message(rcmail.gettext('mailfilter.restored').replace('$date', version.full), 'confirmation');
+				},
 				onOptimizableChange: function (can) {
 					optimizable = can;
 					if (editor) {

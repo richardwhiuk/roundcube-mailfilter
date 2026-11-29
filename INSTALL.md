@@ -10,7 +10,7 @@ through `sudo` as the mail user. The helper can only read or replace that
 user's own `~/.mailfilter`, and read the earlier versions of it that it
 keeps.
 
-The rules page has two tabs:
+The rules page has three tabs:
 
 - **Visual**: the rules as cards, grouped into collapsible sections by the
   file's comments. Rules can be edited in forms, added, deleted and
@@ -20,6 +20,10 @@ The rules page has two tabs:
   Code tab instead.
 - **Code**: the file itself, with highlighting, and syntax errors marked as
   you type.
+- **History**, on the right: the saved versions (see step 3). For each one,
+  it shows what that save changed, or how it differs from the rules being
+  edited. **Restore this version** puts it in the editor; like any other
+  edit, it isn't saved until you press Save, and Undo takes it back.
 
 **Optimize** removes rules that can never run and combines neighbouring
 rules that do the same thing, without changing where any mail goes. Like

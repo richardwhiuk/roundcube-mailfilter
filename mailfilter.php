@@ -147,7 +147,7 @@ class mailfilter extends rcube_plugin
 		$rcmail = rcmail::get_instance();
 		$rcmail->output->set_pagetitle($this->gettext('rules'));
 		$rcmail->output->add_label('mailfilter.fixerrors', 'mailfilter.finishediting', 'mailfilter.discarded', 'mailfilter.discardconfirm',
-			'mailfilter.ruleplaced', 'mailfilter.finishfirst');
+			'mailfilter.ruleplaced', 'mailfilter.finishfirst', 'mailfilter.restored', 'mailfilter.noresponse');
 		$folders = $this->maildir_folders();
 		if ($folders !== null) {
 			$rcmail->output->set_env('mailfilter_folders', $folders);
@@ -471,18 +471,18 @@ class mailfilter extends rcube_plugin
 	}
 
 	/**
-	 * AJAX, for the History tab: one backup's text (_name, as listed by
-	 * history_action).
+	 * AJAX, for the History tab: one version's text (_name, as listed by
+	 * history_action: ".mailfilter" for the current file).
 	 */
 	public function version_action()
 	{
 		$rcmail = rcmail::get_instance();
 		$name = rcube_utils::get_input_value('_name', rcube_utils::INPUT_GET);
-		if (!RulesHistory::is_backup($name)) {
+		if (!RulesHistory::is_version($name)) {
 			return $this->history_error('versionmissing', $name);
 		}
 
-		$result = $this->run_helper('show', $name . "\n");
+		$result = $name === '.mailfilter' ? $this->run_helper('read') : $this->run_helper('show', $name . "\n");
 		if ($result === null) {
 			return $this->history_error('invaliduser', $name);
 		}
@@ -490,7 +490,7 @@ class mailfilter extends rcube_plugin
 			return $this->history_error('versionmissing', $name);
 		}
 		if ($result['code'] !== 0) {
-			$this->log_failure('show', $result);
+			$this->log_failure($name === '.mailfilter' ? 'read' : 'show', $result);
 			return $this->history_error('historyunavailable', $name);
 		}
 		if (!mb_check_encoding($result['stdout'], 'UTF-8')) {

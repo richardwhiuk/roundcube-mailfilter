@@ -43,3 +43,4 @@ $messages['finishfirst'] = 'Finish editing first (press Done or Cancel).';
 $messages['historyunavailable'] = 'The history of your rules is not available. The server administrator may need to update the mailfilter-rules helper and its sudoers rule (see INSTALL.md).';
 $messages['versionmissing'] = 'That version of your rules no longer exists. It may have been tidied away as older versions are.';
 $messages['versionnotutf8'] = 'That version of your rules contains text that is not UTF-8, so it can not be shown.';
+$messages['restored'] = 'Restored the version saved $date. Not saved yet: check it, then press Save (Undo puts back the rules you had).';

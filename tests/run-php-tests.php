@@ -101,6 +101,11 @@ $historyChecks = [
 		&& !RulesHistory::is_backup('../.mailfilter.20261129T143005Z')
 		&& !RulesHistory::is_backup(".mailfilter.20261129T143005Z\n")
 		&& !RulesHistory::is_backup(['.mailfilter.20261129T143005Z']),
+	'version names' => RulesHistory::is_version('.mailfilter')
+		&& RulesHistory::is_version('.mailfilter.20261129T143005Z')
+		&& !RulesHistory::is_version(".mailfilter\n")
+		&& !RulesHistory::is_version('.mailfilter.bak')
+		&& !RulesHistory::is_version(null),
 	'timestamps' => RulesHistory::time('20261129T143005Z') === gmmktime(14, 30, 5, 11, 29, 2026)
 		&& RulesHistory::time('20261340T000000Z') === null
 		&& RulesHistory::time('2026-11-29') === null,

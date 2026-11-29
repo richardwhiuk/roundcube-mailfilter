@@ -24,8 +24,11 @@ them from the browser without logging in to the server.
   mistakes maildrop accepts silently, such as an `if` whose body always runs.
 - **Safe saving.** The server checks the file again on save, and maildrop
   itself checks it before it replaces the old one. A file maildrop would
-  reject is never saved. Earlier versions are kept (everything from today,
-  then one a day for a week, one a month for a year, and one a year).
+  reject is never saved.
+- **History.** Earlier versions are kept (everything from today, then one a
+  day for a week, one a month for a year, and one a year). The History tab
+  shows what each save changed, or how a version differs from your rules
+  now, and can restore one, ready to save.
 - **Folder checks.** Rules that deliver to a folder that doesn't exist are
   flagged, with a button to create the folder. Without this, maildrop would
   create a plain file in its place, and the mail wouldn't show up in IMAP.

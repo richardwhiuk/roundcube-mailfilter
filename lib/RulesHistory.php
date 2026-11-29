@@ -17,6 +17,12 @@ class RulesHistory
 		return is_string($name) && preg_match(self::NAME, $name) === 1;
 	}
 
+	/** Is $name the current file's name (".mailfilter") or a backup's? */
+	public static function is_version($name)
+	{
+		return $name === '.mailfilter' || self::is_backup($name);
+	}
+
 	/**
 	 * When a version was saved, from its timestamp (YYYYMMDDTHHMMSSZ).
 	 *
