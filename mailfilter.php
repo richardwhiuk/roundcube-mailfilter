@@ -257,7 +257,7 @@ class mailfilter extends rcube_plugin
 
 		// Same rules as the visual editor: Maildir++ segments separated by
 		// dots, none empty, no characters that would break the rule.
-		if ($name === '' || !preg_match('/^[^.\/"\\\\$\r\n]+(\.[^.\/"\\\\$\r\n]+)*$/', $name)) {
+		if ($name === '' || !preg_match('/^[^.\/"\\\\$\r\n]+(\.[^.\/"\\\\$\r\n]+)*$/D', $name)) {
 			return $this->folder_error($this->gettext('folderinvalid'));
 		}
 
@@ -526,7 +526,7 @@ class mailfilter extends rcube_plugin
 		$uids = rcmail::get_uids(null, null, $multi, rcube_utils::INPUT_GET);
 		$mbox = is_array($uids) && count($uids) === 1 ? (string) key($uids) : '';
 		$list = $mbox !== '' ? (array) current($uids) : [];
-		if (count($list) !== 1 || !preg_match('/^\d+$/', (string) $list[0])) {
+		if (count($list) !== 1 || !preg_match('/^\d+$/D', (string) $list[0])) {
 			return $fail('messagefailed');
 		}
 		$uid = (string) $list[0];
@@ -731,7 +731,7 @@ class mailfilter extends rcube_plugin
 		}
 		if (is_array($only)) {
 			$only = array_values(array_filter(array_map('strtolower', array_filter($only, 'is_string')), function ($h) {
-				return preg_match('/^[a-z][a-z0-9-]*$/', $h);
+				return preg_match('/^[a-z][a-z0-9-]*$/D', $h);
 			}));
 		} else {
 			$only = null;
@@ -872,7 +872,7 @@ class mailfilter extends rcube_plugin
 			}
 			$keys = [];
 			foreach ($headers as $h) {
-				if (!is_string($h) || !preg_match('/^[A-Za-z][A-Za-z0-9-]*$/', $h)) {
+				if (!is_string($h) || !preg_match('/^[A-Za-z][A-Za-z0-9-]*$/D', $h)) {
 					return null;
 				}
 				$keys[] = 'HEADER ' . $h . ' ' . rcube_imap_generic::escape($text);
@@ -902,7 +902,7 @@ class mailfilter extends rcube_plugin
 		$folder = (string) rcube_utils::get_input_value('_folder', rcube_utils::INPUT_POST, true);
 		$uids = array_values(array_filter(explode(',', (string) rcube_utils::get_input_value('_uids', rcube_utils::INPUT_POST)), 'strlen'));
 		if ($mbox === '' || !$uids || count($uids) > self::MAX_MOVE || preg_grep('/^\d+$/', $uids, PREG_GREP_INVERT)
-			|| ($folder !== '' && !preg_match('/^[^.\/"\\\\$\r\n]+(\.[^.\/"\\\\$\r\n]+)*$/', $folder))) {
+			|| ($folder !== '' && !preg_match('/^[^.\/"\\\\$\r\n]+(\.[^.\/"\\\\$\r\n]+)*$/D', $folder))) {
 			return $fail();
 		}
 
@@ -1067,7 +1067,7 @@ class mailfilter extends rcube_plugin
 			$user = explode('@', $user, 2)[0];
 		}
 
-		if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/', $user)) {
+		if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $user)) {
 			return null;
 		}
 

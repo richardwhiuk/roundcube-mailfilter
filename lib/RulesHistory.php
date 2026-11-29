@@ -9,7 +9,7 @@
 class RulesHistory
 {
 	/** A backup's name: ".mailfilter." and when it was saved, in UTC. */
-	const NAME = '/^\.mailfilter\.(\d{8}T\d{6}Z)$/';
+	const NAME = '/^\.mailfilter\.(\d{8}T\d{6}Z)$/D';
 
 	/** Is $name a backup's name (and nothing else)? */
 	public static function is_backup($name)
@@ -24,7 +24,7 @@ class RulesHistory
 	 */
 	public static function time($stamp)
 	{
-		if (!preg_match('/^\d{8}T\d{6}Z$/', (string) $stamp)) {
+		if (!preg_match('/^\d{8}T\d{6}Z$/D', (string) $stamp)) {
 			return null;
 		}
 		$date = DateTime::createFromFormat('!Ymd\THis\Z', $stamp, new DateTimeZone('UTC'));
@@ -46,7 +46,7 @@ class RulesHistory
 	{
 		$versions = [];
 		foreach (explode("\n", (string) $stdout) as $line) {
-			if (!preg_match('/^(\.mailfilter(?:\.\d{8}T\d{6}Z)?) (\d{8}T\d{6}Z) (\d+)$/', $line, $m)) {
+			if (!preg_match('/^(\.mailfilter(?:\.\d{8}T\d{6}Z)?) (\d{8}T\d{6}Z) (\d+)$/D', $line, $m)) {
 				continue;
 			}
 			$current = $m[1] === '.mailfilter';
