@@ -793,3 +793,45 @@ html.dark-mode .mf-change-group.mf-change-added { border-left-color: #56d364; }
 html.dark-mode .mf-change-group.mf-change-removed { border-left-color: #f85149; }
 html.dark-mode .mf-change-group.mf-change-changed { border-left-color: #d29922; }
 html.dark-mode .mf-change-group.mf-change-moved { border-left-color: #58a6ff; }
+
+/* ---- Review before saving ---- */
+
+.mf-review-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 10000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+	background: rgba(0, 0, 0, .4);
+}
+.mf-review {
+	display: flex;
+	flex-direction: column;
+	width: min(960px, 100%);
+	max-height: 100%;
+	background: #fff;
+	color: #222;
+	border-radius: 6px;
+	box-shadow: 0 8px 30px rgba(0, 0, 0, .3);
+	text-align: left;
+}
+.mf-review-title {
+	margin: 0;
+	padding: .8em 1em;
+	font-size: 120%;
+	font-weight: 600;
+	border-bottom: 1px solid #e1e4e8;
+}
+.mf-review-body { flex: 1; min-height: 4em; overflow: auto; padding: .8em 1em; }
+.mf-review-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: .5em;
+	padding: .7em 1em;
+	border-top: 1px solid #e1e4e8;
+}
+.mf-review-buttons .btn, .mf-review-buttons .button { margin: 0; }
+html.dark-mode .mf-review { background: #1f262b; color: #c5d1d3; }
+html.dark-mode .mf-review-title, html.dark-mode .mf-review-buttons { border-color: #3c474e; }

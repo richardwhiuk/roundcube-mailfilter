@@ -12,11 +12,11 @@ the plugin doesn't need Node.js (see [INSTALL.md](INSTALL.md)).
 | `js/message/` | The "Create rule" dialog: its content (`dialog.jsx`), the conditions offered from a message's headers (`rule.js`), choosing and placing the section (`sections.js`), running the rules against the message (`matcher.js`), and finding other messages to move (`move.js`). Also the "Run rules" dialog (`run.jsx`) and its logic (`scan.js`). Built into `message.min.js`. It reuses the visual editor's model, so a rule added here is written exactly as the visual editor would write it. |
 | `lib/RulesHistory.php` | Reads the helper's list of saved versions, and checks version names. |
 | `lib/MessageHeaders.php` | Splits a message's raw headers into fields, unfolded as maildrop does (used by the dialog). |
-| `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes); Optimize (enabled only when it has something to do); the "unsaved changes" warning on leaving; creating folders; picking up a rule from the mail view's Open in rules editor. |
+| `client.js` | Rules page script: sets up the editor; the Save and Discard buttons (enabled only when there are unsaved changes; Save shows a review of the changes, `js/history/review.jsx`, and submits when confirmed); Optimize (enabled only when it has something to do); the "unsaved changes" warning on leaving; creating folders; picking up a rule from the mail view's Open in rules editor. |
 | `js/maildrop-syntax.js` | The syntax checker and tokenizer (used by the editor). |
 | `lib/MaildropSyntax.php` | PHP port of the checker (used when saving). |
 | `js/editor.js` | The Visual/Code/History tabs, and the CodeMirror code editor (highlighting, live errors). |
-| `js/history/` | The History tab (`view.jsx`, Preact), its line diff (`diff.js`), and its rule-by-rule summary (`summary.js`). |
+| `js/history/` | The History tab (`view.jsx`, Preact), its line diff (`diff.js`), and its rule-by-rule summary (`summary.js`). Also the review shown before saving (`review.jsx`), a modal inside the settings page (Roundcube's popup may open in Elastic's outer page, without this plugin's styles). |
 | `js/visual/model.js` | The visual editor's model: reads the supported subset of maildrop into sections, rules and actions, and writes it back, keeping untouched rules' text exactly. |
 | `js/visual/labels.js` | Readable descriptions of rules ("From domain is example.com"). |
 | `js/visual/drafts.js` | The rule form's logic: fields and matches on offer, actions (including "Sort further with sub-rules"), folder input ("Shopping/Offers"). |

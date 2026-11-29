@@ -29,6 +29,10 @@ The rules page has three tabs:
   file. **Restore this version** puts it in the editor; like any other edit,
   it isn't saved until you press Save, and Undo takes it back.
 
+**Save** first shows what will change, rule by rule and line by line, and
+saves only when you confirm. (Rules added from the mail view's Create rule
+dialog are saved straight away.)
+
 **Optimize** removes rules that can never run and combines neighbouring
 rules that do the same thing, without changing where any mail goes. Like
 any other edit, it isn't saved until you press Save.

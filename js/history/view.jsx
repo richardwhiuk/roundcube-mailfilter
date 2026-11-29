@@ -87,7 +87,7 @@ function RuleText({ entry, title }) {
 }
 
 // The changes, rule by rule.
-function Changes({ before, after }) {
+export function Changes({ before, after }) {
 	const c = useMemo(() => compareVersions(before, after), [before, after]);
 	if (!c) return null;
 	const where = (section) => (section ? <span class="mf-change-where"> in {section}</span> : null);
@@ -204,7 +204,7 @@ function SplitLines({ lines }) {
 	);
 }
 
-function Diff({ before, after, empty }) {
+export function Diff({ before, after, empty }) {
 	const [all, setAll] = useState(false);
 	const [layout, setLayout] = useState(readLayout);
 	const choose = (l) => {

@@ -197,10 +197,50 @@ rcmail.addEventListener('init', function () {
 			editor.focusFirstError();
 			return;
 		}
+		if (!editor) {
+			submit();
+			return;
+		}
+		// Show what will change, and save only when confirmed. Compared with
+		// the saved rules; after a rejected save the page doesn't have them,
+		// so fetch the file as it is now.
+		if (reviewing) {
+			return;
+		}
+		reviewing = true;
+		var after = editor.view.state.doc.toString();
+		var show = function (before, note) {
+			window.MailfilterEditor.reviewChanges({
+				before: before,
+				after: after,
+				note: note,
+				onSave: function () {
+					reviewing = false;
+					submit();
+				},
+				onCancel: function () {
+					reviewing = false;
+				}
+			});
+		};
+		var saved = editor.savedText();
+		if (saved !== null) {
+			show(saved, null);
+		} else {
+			historySource.load('.mailfilter').then(function (text) {
+				show(text, null);
+			}, function (e) {
+				show(null, rcmail.gettext('mailfilter.reviewunavailable') + ' ' + e.message);
+			});
+		}
+	}, !!form && dirty);
+
+	var reviewing = false;
+	function submit() {
 		submitting = true;
 		rcmail.set_busy(true, 'saving');
 		form.submit();
-	}, !!form && dirty);
+	}
 
 	// Discard changes: put back the saved rules. In the editor this is one
 	// step Undo can reverse, so it needn't ask first. Otherwise (no editor,

@@ -44,3 +44,4 @@ $messages['historyunavailable'] = 'The history of your rules is not available. T
 $messages['versionmissing'] = 'That version of your rules no longer exists. It may have been tidied away as older versions are.';
 $messages['versionnotutf8'] = 'That version of your rules contains text that is not UTF-8, so it can not be shown.';
 $messages['restored'] = 'Restored the version saved $date. Not saved yet: check it, then press Save (Undo puts back the rules you had).';
+$messages['reviewunavailable'] = 'The saved rules could not be fetched to show what will change.';

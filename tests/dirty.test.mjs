@@ -10,7 +10,7 @@ const bundle = readFileSync(new URL('../editor.min.js', import.meta.url), 'utf8'
 const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const fixture = readFileSync(new URL('./fixtures/sample.mailfilter', import.meta.url), 'utf8');
 
-function page(text, { env = {}, withEditor = true } = {}) {
+function page(text, { env = {}, withEditor = true, server = null } = {}) {
 	const dom = new JSDOM('<form id="mailfilter-form"><textarea id="mailfilter-rules"></textarea></form>',
 		{ runScripts: 'outside-only', pretendToBeVisual: true });
 	const { window } = dom;
@@ -44,6 +44,15 @@ function page(text, { env = {}, withEditor = true } = {}) {
 		gettext: (s) => s,
 		set_busy: () => {},
 		goto_url: (action) => visited.push(action),
+		http_get: (action, params) => {
+			let done;
+			window.setTimeout(() => {
+				const reply = server && server(action, params);
+				if (reply) handlers[reply[0]]?.(reply[1]);
+				done && done();
+			}, 0);
+			return { always: (fn) => { done = fn; } };
+		},
 	};
 	window.eval(client);
 	handlers.init();
@@ -168,6 +177,8 @@ test('saving does not trigger the leave warning', async () => {
 	const p = page(fixture, { env: { mailfilter_unsaved: true } });
 	assert.equal(p.save().enabled, true);
 	p.save().fn();
+	await reviewed(p);
+	p.doc.querySelector('.mf-review-save').click();
 	assert.equal(p.submitted(), 1);
 	assert.equal(p.leaving(), false);
 });
@@ -337,5 +348,91 @@ test('rules with a problem are tinted red, even with unsaved changes', async () 
 	// Its section's heading is tinted red; the other isn't tinted.
 	const tints = [...q.doc.querySelectorAll('.mf-section-heading')].map((h) => h.className);
 	assert.deepEqual(tints, ['mf-section-heading', 'mf-section-heading mf-tint-problem']);
+});
+
+// Waits for the review dialog.
+async function reviewed(p) {
+	for (let i = 0; i < 20 && !p.doc.querySelector('.mf-review'); i++) {
+		await new Promise((r) => p.window.setTimeout(r, 5));
+	}
+	await new Promise((r) => p.window.setTimeout(r, 30));
+	return p.doc.querySelector('.mf-review');
+}
+
+test('Save shows what will change, and saves only when confirmed', async () => {
+	const p = page(fixture);
+	await deleteRule(p, 'News', 'news.example.com');
+	p.save().fn();
+	const dialog = await reviewed(p);
+	assert.ok(dialog, 'the review opens');
+	assert.equal(dialog.getAttribute('role'), 'dialog');
+	assert.equal(dialog.querySelector('.mf-review-title').textContent, 'Review your changes');
+	assert.equal(p.submitted(), 0, 'not yet');
+	// The change, rule by rule and line by line.
+	const groups = [...dialog.querySelectorAll('.mf-change-group')].map((g) => g.querySelector('.mf-change-label').textContent);
+	assert.deepEqual(groups, ['Removed (1)']);
+	assert.match(dialog.querySelector('.mf-change-group').textContent, /news\.example\.com/);
+	assert.match(dialog.querySelector('.mf-diff-stats').textContent, /0 lines added, \d+ lines removed/);
+	assert.equal(p.doc.activeElement, dialog.querySelector('.mf-review-save'), 'Save has the focus');
+	// Pressing Save again while it is open does nothing more.
+	p.save().fn();
+	await new Promise((r) => p.window.setTimeout(r, 10));
+	assert.equal(p.doc.querySelectorAll('.mf-review').length, 1);
+	// Cancel: back to editing, nothing saved.
+	dialog.querySelector('.mf-review-cancel').click();
+	assert.equal(p.doc.querySelector('.mf-review'), null);
+	assert.equal(p.submitted(), 0);
+	assert.equal(p.save().enabled, true, 'still unsaved');
+	// Again, and confirm.
+	p.save().fn();
+	(await reviewed(p)).querySelector('.mf-review-save').click();
+	assert.equal(p.doc.querySelector('.mf-review'), null);
+	assert.equal(p.submitted(), 1);
+});
+
+test('Escape cancels the review', async () => {
+	const p = page(fixture);
+	await deleteRule(p, 'News', 'news.example.com');
+	p.save().fn();
+	const dialog = await reviewed(p);
+	dialog.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(p.doc.querySelector('.mf-review'), null);
+	assert.equal(p.submitted(), 0);
+});
+
+test('after a rejected save, the review compares with the file as it is now', async () => {
+	const p = page(fixture + '\n# Extra\n', {
+		env: { mailfilter_unsaved: true },
+		server: (action, params) => (action === 'plugin.mailfilter.version' && params._name === '.mailfilter'
+			? ['plugin.mailfilter_version', { name: '.mailfilter', text: fixture }] : null),
+	});
+	p.save().fn();
+	const dialog = await reviewed(p);
+	assert.deepEqual([...dialog.querySelectorAll('.mf-change-label')].map((l) => l.textContent), ['Sections added (1)']);
+	assert.match(dialog.querySelector('.mf-diff-stats').textContent, /2 lines added, 0 lines removed/);
+});
+
+test('if the saved rules can\'t be fetched, the review says so and still allows saving', async () => {
+	const p = page(fixture, { env: { mailfilter_unsaved: true } });
+	p.save().fn();
+	const dialog = await reviewed(p);
+	assert.match(dialog.querySelector('.mf-review-body').textContent, /^mailfilter\.reviewunavailable /);
+	assert.equal(dialog.querySelector('.mf-diff'), null);
+	dialog.querySelector('.mf-review-save').click();
+	assert.equal(p.submitted(), 1);
+});
+
+test('rules with errors, or an open form, stop Save before the review', async () => {
+	const p = page(fixture + '\nif (\n');
+	p.save().fn();
+	await new Promise((r) => p.window.setTimeout(r, 10));
+	assert.equal(p.doc.querySelector('.mf-review'), null);
+	assert.deepEqual(p.messages.at(-1), ['mailfilter.fixerrors', 'error']);
+});
+
+test('without the editor, Save submits straight away', () => {
+	const p = page(fixture, { withEditor: false, env: { mailfilter_unsaved: true } });
+	p.save().fn();
+	assert.equal(p.submitted(), 1);
 });
 

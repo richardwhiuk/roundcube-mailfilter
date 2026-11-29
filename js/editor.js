@@ -20,6 +20,7 @@ import { shadowedRules, unreachableRules, combinableRuns, tidy } from './visual/
 import { actionParts } from './visual/labels.js';
 import { mountVisual } from './visual/view.jsx';
 import { mountHistory } from './history/view.jsx';
+import { reviewChanges } from './history/review.jsx';
 
 function analyse(text) {
 	return { result: check(text), spans: highlight(text) };
@@ -223,7 +224,7 @@ function buildTabs(withHistory) {
  * options.onRestore(version): called after a version from the History tab
  *   is put in the editor.
  * Returns { view, hasErrors(), focusFirstError(), showTab(name), currentTab(),
- *   isEditing(), isDirty(), discard(), replaceText(text, offset),
+ *   isEditing(), isDirty(), savedText(), discard(), replaceText(text, offset),
  *   canOptimize(), optimize() }.
  */
 export function attach(textarea, options = {}) {
@@ -487,6 +488,8 @@ export function attach(textarea, options = {}) {
 		// the text until it's confirmed).
 		isEditing: () => current === 'visual' && visualEditing,
 		isDirty: () => dirty,
+		/** The saved rules, or null if not known here (after a rejected save). */
+		savedText: () => saved,
 		/**
 		 * Puts back the saved rules, as one step that Undo can reverse.
 		 * Returns false if the saved rules aren't known here (after a
@@ -550,4 +553,4 @@ export function attach(textarea, options = {}) {
 	};
 }
 
-window.MailfilterEditor = { attach, check, setFolders };
+window.MailfilterEditor = { attach, check, setFolders, reviewChanges };
