@@ -835,3 +835,7 @@ html.dark-mode .mf-change-group.mf-change-moved { border-left-color: #58a6ff; }
 .mf-review-buttons .btn, .mf-review-buttons .button { margin: 0; }
 html.dark-mode .mf-review { background: #1f262b; color: #c5d1d3; }
 html.dark-mode .mf-review-title, html.dark-mode .mf-review-buttons { border-color: #3c474e; }
+
+/* The Create rule dialog's invisible submit button (for Enter): skins give
+   buttons a display that would otherwise override [hidden]. */
+.mf-implicit-submit { display: none !important; }

@@ -563,6 +563,17 @@ test('dialog: other save errors are shown', async () => {
 	assert.equal(d.canSubmit(), true, 'can try again');
 });
 
+test('dialog: the submit button for Enter is hidden even from skins that style buttons', async () => {
+	const d = dialog();
+	await d.open(data({ folder: 'Shopping.Shop' }));
+	const submit = d.$('button[type=submit]');
+	assert.ok(submit.hidden);
+	assert.ok(submit.classList.contains('mf-implicit-submit'));
+	assert.equal(submit.getAttribute('aria-hidden'), 'true');
+	const css = readFileSync(new URL('../mailfilter.css', import.meta.url), 'utf8');
+	assert.match(css, /\.mf-implicit-submit \{ display: none !important; \}/);
+});
+
 test('dialog: Open in rules editor hands over the rule and the placed text', async () => {
 	const d = dialog();
 	await d.open(data({ folder: 'Shopping.Shop' }));

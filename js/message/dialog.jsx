@@ -317,8 +317,10 @@ function Dialog({ host, api }) {
 
 			{notice && <div class="mf-dialog-notice" role="status">{notice}</div>}
 			{error && <div class="mf-dialog-error" role="alert">{error}</div>}
-			{/* Lets Enter submit the form; the visible buttons are the dialog's. */}
-			<button type="submit" hidden tabIndex={-1} />
+			{/* Lets Enter submit the form; the visible buttons are the dialog's.
+			    Hidden by a class too: skins style buttons with a display that
+			    overrides the hidden attribute. */}
+			<button type="submit" class="mf-implicit-submit" hidden tabIndex={-1} aria-hidden="true" />
 		</form>
 	);
 }
