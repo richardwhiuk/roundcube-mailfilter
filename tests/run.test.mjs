@@ -377,7 +377,20 @@ function mail(env = {}) {
 			dialog = {
 				body, title, buttons, options, closed: false,
 				dialog: (cmd) => { if (cmd === 'close') { dialog.closed = true; options.close(); } },
-				parent: () => ({ find: () => ({ prop: () => {}, text: () => {} }) }),
+				// The Move button, as a jQuery UI button widget: its state is
+				// in the widget's options, not only the disabled property.
+				move: { disabled: !!buttons[0].disabled, label: buttons[0].text, prop: !!buttons[0].disabled },
+				parent: () => ({
+					find: () => ({
+						prop: (k, v) => { if (k === 'disabled') dialog.move.prop = v; },
+						text: (t) => { dialog.move.label = t; },
+						button: (method, key, value) => {
+							if (method === 'instance') return {};
+							if (method === 'option') dialog.move[key] = value;
+							return undefined;
+						},
+					}),
+				}),
 				remove: () => body.remove(),
 			};
 			return dialog;
@@ -420,6 +433,10 @@ test('mail.js: Run rules scans the folder, quietly, in batches', async () => {
 	m.fire('plugin.mailfilter_scanheaders', { messages: [message(3, 'x@a.com'), message(4, 'y@b.com')] });
 	await m.settle();
 	assert.match(m.dialog().body.textContent, /Your rules would move 1 of them/);
+	// The button widget itself is enabled and relabelled (not just its
+	// disabled property, which leaves it looking greyed out).
+	assert.equal(m.dialog().move.disabled, false);
+	assert.equal(m.dialog().move.label, 'Move 1 message');
 	m.dialog().buttons[0].click();
 	await m.settle();
 	assert.deepEqual(plain(m.requests.at(-1)), {

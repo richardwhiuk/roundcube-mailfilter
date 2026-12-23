@@ -171,6 +171,31 @@ rcmail.addEventListener('init', function () {
 
 	// Opens a Roundcube dialog for one of the views in message.min.js:
 	// { popup, body, fit() }. onClose runs when it closes.
+	// Enables or disables a dialog button, and optionally relabels it. The
+	// dialog's buttons are jQuery UI button widgets: setting only the
+	// disabled property would leave the widget's ui-state-disabled class
+	// (faded, and not clickable in the skins' styles).
+	function setButton(b, enabled, text) {
+		var widget = null;
+		try {
+			widget = b.button && b.button('instance');
+		} catch (e) {
+			widget = null; // not a widget (or a jQuery UI without 'instance')
+		}
+		if (widget) {
+			b.button('option', 'disabled', !enabled);
+			if (text != null) {
+				b.button('option', 'label', text);
+			}
+		} else {
+			b.prop('disabled', !enabled);
+			b.toggleClass && b.toggleClass('ui-state-disabled ui-button-disabled', !enabled);
+			if (text != null) {
+				b.text(text);
+			}
+		}
+	}
+
 	function openDialog(title, className, buttons, onClose) {
 		var body = document.createElement('div');
 		body.className = className;
@@ -248,7 +273,7 @@ rcmail.addEventListener('init', function () {
 		view = window.MailfilterMessage.open(dialog.body, {
 			rulesUrl: rcmail.env.mailfilter_rules_url,
 			setCanSubmit: function (can) {
-				popup.parent().find('.mf-dialog-add').prop('disabled', !can);
+				setButton(popup.parent().find('.mf-dialog-add'), can);
 			},
 			save: function (text, hash) {
 				return request('save', 'plugin.mailfilter.addrule', { _rules: text, _hash: hash }, true);
@@ -335,9 +360,7 @@ rcmail.addEventListener('init', function () {
 				return request('folder', 'plugin.mailfilter.createfolder', { _folder: name }, true);
 			},
 			setSubmit: function (button) {
-				var b = dialog.popup.parent().find('.mf-dialog-add');
-				b.prop('disabled', !button.enabled);
-				b.text(button.text);
+				setButton(dialog.popup.parent().find('.mf-dialog-add'), button.enabled, button.text);
 			},
 			// Moved messages may include the one being shown.
 			refresh: function () {
