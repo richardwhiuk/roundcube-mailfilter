@@ -383,12 +383,10 @@ function mail(env = {}) {
 				parent: () => ({
 					find: () => ({
 						prop: (k, v) => { if (k === 'disabled') dialog.move.prop = v; },
-						text: (t) => { dialog.move.label = t; },
-						button: (method, key, value) => {
-							if (method === 'instance') return {};
-							if (method === 'option') dialog.move[key] = value;
-							return undefined;
-						},
+						text: (t) => { dialog.move.text = t; },
+						// jQuery UI keeps the widget's instance in the element's data.
+						data: (key) => (key === 'ui-button'
+							? { option: (k, v) => { dialog.move[k] = v; } } : undefined),
 					}),
 				}),
 				remove: () => body.remove(),

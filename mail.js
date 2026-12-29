@@ -171,28 +171,31 @@ rcmail.addEventListener('init', function () {
 
 	// Opens a Roundcube dialog for one of the views in message.min.js:
 	// { popup, body, fit() }. onClose runs when it closes.
-	// Enables or disables a dialog button, and optionally relabels it. The
-	// dialog's buttons are jQuery UI button widgets: setting only the
-	// disabled property would leave the widget's ui-state-disabled class
-	// (faded, and not clickable in the skins' styles).
+	// Enables or disables a dialog button, and optionally relabels it.
+	// Roundcube's dialog buttons are jQuery UI button widgets, whose own
+	// state (the ui-state-disabled class: faded and, in Larry, not
+	// clickable) must change too, not just the disabled property. Find the
+	// widget by its stored instance, not by calling button('instance'):
+	// in Elastic, Bootstrap's button() plugin replaces jQuery UI's, and
+	// returns the jQuery object for any argument.
 	function setButton(b, enabled, text) {
-		var widget = null;
-		try {
-			widget = b.button && b.button('instance');
-		} catch (e) {
-			widget = null; // not a widget (or a jQuery UI without 'instance')
+		var widget = b.data ? (b.data('ui-button') || b.data('uiButton')) : null;
+		if (widget && widget.option) {
+			widget.option('disabled', !enabled);
+			if (text != null) {
+				widget.option('label', text);
+			}
 		}
-		if (widget) {
-			b.button('option', 'disabled', !enabled);
-			if (text != null) {
-				b.button('option', 'label', text);
-			}
-		} else {
-			b.prop('disabled', !enabled);
-			b.toggleClass && b.toggleClass('ui-state-disabled ui-button-disabled', !enabled);
-			if (text != null) {
-				b.text(text);
-			}
+		// Always, so it holds whichever button() plugin is loaded.
+		b.prop('disabled', !enabled);
+		if (b.toggleClass) {
+			b.toggleClass('ui-state-disabled ui-button-disabled', !enabled);
+		}
+		if (b.attr) {
+			b.attr('aria-disabled', enabled ? 'false' : 'true');
+		}
+		if (text != null && !(widget && widget.option)) {
+			b.text(text);
 		}
 	}
 

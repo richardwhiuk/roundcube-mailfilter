@@ -835,7 +835,18 @@ function mail(env = {}) {
 				parent: () => ({
 					find: (sel) => {
 						const el = sel === '.mf-dialog-add' ? add : sel === '.mf-dialog-cancel' ? cancel : null;
-						return { prop: (k, v) => { if (el) el[k] = v; }, text: (t) => { if (el) el.textContent = t; } };
+						const self = {
+							prop: (k, v) => { if (el) el[k] = v; },
+							text: (t) => { if (el) el.textContent = t; },
+							// As in Elastic: Bootstrap's button() plugin, which
+							// replaces jQuery UI's and returns the jQuery object for
+							// any argument (so button('instance') is truthy).
+							button: () => self,
+							data: () => undefined,
+							toggleClass: (c, on) => { if (el) for (const x of c.split(' ')) el.classList.toggle(x, on); },
+							attr: (k, v) => { if (el) el.setAttribute(k, v); },
+						};
+						return self;
 					},
 				}),
 				remove: () => body.remove(),
